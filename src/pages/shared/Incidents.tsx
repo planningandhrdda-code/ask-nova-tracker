@@ -135,15 +135,41 @@ function IncidentDetail({ incident, people, onClose, onSaved }: { incident: any;
   const [assignee, setAssignee] = useState('')
   const [links, setLinks] = useState<Record<string, string>>({})
   const [loadedFor, setLoadedFor] = useState<string | null>(null)
+  const [editing, setEditing] = useState<any>(null)
+  const [err, setErr] = useState<string | null>(null)
 
   if (incident && loadedFor !== incident.id) {
-    setLoadedFor(incident.id); setStatus(incident.status); setNotes(incident.resolution_notes ?? ''); setAssignee(incident.assigned_to ?? '')
+    setLoadedFor(incident.id); setEditing(null); setErr(null); setStatus(incident.status); setNotes(incident.resolution_notes ?? ''); setAssignee(incident.assigned_to ?? '')
     Promise.all(incident.incident_attachments.map(async (a: any) => {
       const { data } = await supabase.storage.from('evidence').createSignedUrl(a.storage_path, 3600)
       return [a.id, data?.signedUrl ?? ''] as const
     })).then((xs) => setLinks(Object.fromEntries(xs)))
   }
-  if (!incident) return null
+  if (!incident) { if (loadedFor) setLoadedFor(null); return null }
+  const isMine = incident.reported_by === profile?.id && incident.status === 'open'
+  if (editing) return (
+    <Modal open onClose={onClose} title="Edit report">
+      <form className="space-y-3" onSubmit={async (e) => {
+        e.preventDefault(); setErr(null)
+        const { error } = await supabase.from('incidents').update({
+          title: editing.title, description: editing.description, severity: editing.severity, chat_ref: editing.chat_ref || null,
+          category: editing.category || null, blocked_work: editing.blocked_work,
+        }).eq('id', incident.id)
+        if (error) setErr(error.message); else onSaved()
+      }}>
+        <Field label="Title"><input className="input" required value={editing.title} onChange={(e) => setEditing({ ...editing, title: e.target.value })} /></Field>
+        {incident.type !== 'technical' && <Field label="Category"><select className="input" value={editing.category ?? ''} onChange={(e) => setEditing({ ...editing, category: e.target.value })}><option value="" />{(incident.type === 'student' ? STUDENT_CATS : MISCONDUCT_CATS).map((c) => <option key={c}>{c}</option>)}</select></Field>}
+        <Field label="Description"><textarea className="input" rows={4} required value={editing.description} onChange={(e) => setEditing({ ...editing, description: e.target.value })} /></Field>
+        <div className="grid grid-cols-2 gap-3">
+          <Field label="Chat ID / reference"><input className="input" value={editing.chat_ref ?? ''} onChange={(e) => setEditing({ ...editing, chat_ref: e.target.value })} /></Field>
+          <Field label="Severity"><select className="input" value={editing.severity} onChange={(e) => setEditing({ ...editing, severity: e.target.value })}>{['low', 'medium', 'high', 'critical'].map((s) => <option key={s}>{s}</option>)}</select></Field>
+          {incident.type === 'technical' && <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={!!editing.blocked_work} onChange={(e) => setEditing({ ...editing, blocked_work: e.target.checked })} /> It stopped me from working</label>}
+        </div>
+        <ErrorBox error={err} />
+        <div className="flex gap-2"><button className="btn-primary">Save changes</button><button type="button" className="btn-secondary" onClick={() => setEditing(null)}>Cancel</button></div>
+      </form>
+    </Modal>
+  )
   return (
     <Modal open onClose={onClose} title={incident.title}>
       <div className="space-y-3 text-sm">
@@ -164,6 +190,20 @@ function IncidentDetail({ incident, people, onClose, onSaved }: { incident: any;
             a.mime_type?.startsWith('video') ? <video key={a.id} src={links[a.id]} controls className="rounded-lg w-full" /> :
               <a key={a.id} href={links[a.id]} target="_blank"><img src={links[a.id]} className="rounded-lg border w-full" /></a>
           ) : null)}</div></div>}
+        {isMine && (
+          <div className="flex gap-2 border-t border-slate-100 pt-3">
+            <button className="btn-secondary" onClick={() => setEditing({ ...incident })}>Edit</button>
+            <button className="btn-danger" onClick={async () => {
+              if (!window.confirm('Delete this report and its files?')) return
+              const paths = incident.incident_attachments.map((a: any) => a.storage_path)
+              if (paths.length) await supabase.storage.from('evidence').remove(paths)
+              const { error } = await supabase.from('incidents').delete().eq('id', incident.id)
+              if (error) setErr(error.message); else onSaved()
+            }}>Delete</button>
+            <span className="text-xs text-slate-400 self-center">You can edit or delete while it is still open.</span>
+          </div>
+        )}
+        <ErrorBox error={err} />
         {canManage ? (
           <div className="border-t border-slate-100 pt-3 space-y-3">
             <div className="grid grid-cols-2 gap-3">

@@ -14,6 +14,7 @@ export default function Help() {
   const [v, setV] = useState({ category: HELP_CATEGORIES[0], urgency: 'normal', message: '' })
   const [err, setErr] = useState<string | null>(null)
   const [ok, setOk] = useState(false)
+  const [edit, setEdit] = useState<{ id: string; message: string } | null>(null)
   const { data, loading, reload } = useLoad(async () => (await supabase.from('help_requests').select('*').eq('requester_id', profile!.id).order('created_at', { ascending: false })).data ?? [])
   return (
     <>
@@ -41,7 +42,28 @@ export default function Help() {
               <li key={r.id} className="rounded-lg border border-slate-200 p-3 text-sm">
                 <div className="flex justify-between gap-2"><span className="font-medium">{r.category} {r.urgency === 'urgent' && <Badge tone="red">Urgent</Badge>}</span><Badge tone={statusTone[r.status]}>{r.status.replace('_', ' ')}</Badge></div>
                 <div className="text-xs text-slate-400">{fmtDateTime(r.created_at)}</div>
-                <p className="mt-1 whitespace-pre-wrap">{r.message}</p>
+                {edit && edit.id === r.id ? (
+                  <div className="mt-2 space-y-2">
+                    <textarea className="input" rows={4} value={edit.message} onChange={(e) => setEdit({ ...edit, message: e.target.value })} />
+                    <div className="flex gap-2">
+                      <button className="btn-primary" onClick={async () => {
+                        const { error } = await supabase.from('help_requests').update({ message: edit.message }).eq('id', r.id)
+                        if (error) setErr(error.message); else { setEdit(null); reload() }
+                      }}>Save</button>
+                      <button className="btn-secondary" onClick={() => setEdit(null)}>Cancel</button>
+                    </div>
+                  </div>
+                ) : <p className="mt-1 whitespace-pre-wrap">{r.message}</p>}
+                {r.status === 'open' && edit?.id !== r.id && (
+                  <div className="mt-2 flex gap-3 text-xs">
+                    <button className="text-brand-700 hover:underline" onClick={() => setEdit({ id: r.id, message: r.message })}>Edit</button>
+                    <button className="text-rose-600 hover:underline" onClick={async () => {
+                      if (!window.confirm('Delete this request?')) return
+                      const { error } = await supabase.from('help_requests').delete().eq('id', r.id)
+                      if (error) setErr(error.message); else reload()
+                    }}>Delete</button>
+                  </div>
+                )}
                 {r.manager_reply && <div className="mt-2 rounded-md bg-brand-50 p-2"><b>Manager:</b> {r.manager_reply} <span className="text-xs text-slate-400">· {fmtDateTime(r.replied_at)}</span></div>}
               </li>))}</ul>
           )}

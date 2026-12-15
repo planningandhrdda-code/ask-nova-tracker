@@ -32,6 +32,7 @@ export default function AssistantToday() {
   const [handled, setHandled] = useState('')
   const [resolved, setResolved] = useState('')
   const [notes, setNotes] = useState('')
+  const [editing, setEditing] = useState(false)
 
   async function run(fn: () => PromiseLike<{ error: any }>, msg: string) {
     setErr(null); setOk(null)
@@ -74,7 +75,8 @@ export default function AssistantToday() {
             </button>
           ) : (
             <div className="space-y-3">
-              <div className="flex items-center gap-2 text-emerald-700"><CheckCircle2 size={18} /> Checked in at <b>{fmtTime(data.att.check_in_at)}</b></div>
+              <div className="flex items-center justify-between gap-2"><span className="flex items-center gap-2 text-emerald-700"><CheckCircle2 size={18} /> Checked in at <b>{fmtTime(data.att.check_in_at)}</b></span>
+                {!data.rep && <button className="text-xs text-rose-600 underline" onClick={() => run(() => supabase.from('attendance').delete().eq('id', data.att.id), 'Check-in removed.')}>Undo check-in</button>}</div>
               {data.att.check_out_at ? <div className="text-slate-500 text-sm">Checked out at {fmtTime(data.att.check_out_at)}</div> : (
                 <button className="btn-secondary w-full" disabled={!data.rep}
                   onClick={() => run(() => supabase.from('attendance').update({ check_out_at: new Date().toISOString() }).eq('id', data.att.id), 'Checked out.')}>
@@ -86,25 +88,29 @@ export default function AssistantToday() {
         </Card>
 
         <Card title="End-of-shift report">
-          {data.rep ? (
+          {data.rep && !editing ? (
             <div className="space-y-2 text-sm">
               <div className="flex gap-6"><div><div className="label">Handled</div><div className="text-2xl font-bold">{data.rep.chats_handled}</div></div>
                 <div><div className="label">Resolved</div><div className="text-2xl font-bold text-emerald-600">{data.rep.chats_resolved}</div></div></div>
               {data.rep.notes && <p className="text-slate-600">{data.rep.notes}</p>}
-              <p className="text-xs text-slate-400">Submitted {fmtTime(data.rep.submitted_at)}. Need a fix? Request a correction from <Link className="underline" to="/my-reports">My Reports</Link>.</p>
+              <p className="text-xs text-slate-400">Submitted {fmtTime(data.rep.submitted_at)}{data.rep.edited_at && ` · edited ${fmtTime(data.rep.edited_at)}`}.</p>
+              <button className="btn-secondary !py-1" onClick={() => { setHandled(String(data.rep.chats_handled)); setResolved(String(data.rep.chats_resolved)); setNotes(data.rep.notes ?? ''); setEditing(true) }}>Edit report</button>
             </div>
           ) : (
             <form className="space-y-3" onSubmit={(e) => {
               e.preventDefault()
-              run(() => supabase.from('assistant_daily_reports').insert({ assistant_id: me.id, work_date: workDate, shift, chats_handled: Number(handled), chats_resolved: Number(resolved), notes: notes || null }), 'Report submitted. Thank you!')
+              if (Number(resolved) > Number(handled)) { setErr('Resolved cannot be more than handled.'); return }
+              if (data.rep) run(() => supabase.from('assistant_daily_reports').update({ chats_handled: Number(handled), chats_resolved: Number(resolved), notes: notes || null }).eq('id', data.rep.id), 'Report updated.').then(() => setEditing(false))
+              else run(() => supabase.from('assistant_daily_reports').insert({ assistant_id: me.id, work_date: workDate, shift, chats_handled: Number(handled), chats_resolved: Number(resolved), notes: notes || null }), 'Report submitted. Thank you!')
             }}>
               <div className="grid grid-cols-2 gap-3">
                 <Field label="Chats handled"><input className="input" type="number" min={0} required value={handled} onChange={(e) => setHandled(e.target.value)} /></Field>
                 <Field label="Chats resolved *"><input className="input" type="number" min={0} required value={resolved} onChange={(e) => setResolved(e.target.value)} /></Field>
               </div>
               <Field label="Notes (optional)"><textarea className="input" rows={2} value={notes} onChange={(e) => setNotes(e.target.value)} /></Field>
-              <p className="text-xs text-slate-400">Reports can't be edited after submitting. Double-check the numbers from the Support Chat Dashboard.</p>
-              <button className="btn-primary w-full">Submit report</button>
+              <p className="text-xs text-slate-400">Take the numbers from the Support Chat Dashboard. You can edit later if you made a mistake.</p>
+              <div className="flex gap-2">{editing && <button type="button" className="btn-secondary" onClick={() => setEditing(false)}>Cancel</button>}
+              <button className="btn-primary flex-1">{editing ? 'Save changes' : 'Submit report'}</button></div>
             </form>
           )}
         </Card>

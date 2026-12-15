@@ -36,6 +36,38 @@ export default function Settings() {
           <button className="btn-primary">Save settings</button>
         </form>
       </Card>
+      <ResetCard />
     </>
+  )
+}
+
+function ResetCard() {
+  const [text, setText] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [msg, setMsg] = useState<string | null>(null)
+  const [err, setErr] = useState<string | null>(null)
+  return (
+    <div className="card mt-6 border-red-300">
+      <h2 className="text-lg font-semibold text-red-700">Danger zone: reset app data</h2>
+      <p className="text-sm text-slate-600 mt-1">
+        Deletes ALL activity: schedules, attendance, daily reports, supervisor shifts/updates/reviews, spot checks, lessons, discussion sessions,
+        evaluations, incidents and their files, help requests, notifications and the audit log. Accounts, passwords and settings are kept.
+        This cannot be undone.
+      </p>
+      <div className="flex flex-wrap items-end gap-3 mt-4">
+        <Field label='Type RESET to confirm'><input className="input !w-48" value={text} onChange={(e) => setText(e.target.value)} placeholder="RESET" /></Field>
+        <button className="btn-danger" disabled={text !== 'RESET' || busy} onClick={async () => {
+          if (!window.confirm('Delete all activity data? This cannot be undone.')) return
+          setBusy(true); setErr(null); setMsg(null)
+          const { data: files } = await supabase.from('incident_attachments').select('storage_path')
+          const paths = (files ?? []).map((f: any) => f.storage_path).filter(Boolean)
+          for (let i = 0; i < paths.length; i += 100) await supabase.storage.from('evidence').remove(paths.slice(i, i + 100))
+          const { error } = await supabase.rpc('reset_activity_data', { confirm: 'RESET' })
+          setBusy(false)
+          if (error) setErr(error.message); else { setMsg('All activity data was deleted. The app is fresh.'); setText('') }
+        }}>{busy ? 'Resetting…' : 'Reset everything'}</button>
+      </div>
+      <div className="mt-3"><ErrorBox error={err} />{msg && <Success>{msg}</Success>}</div>
+    </div>
   )
 }

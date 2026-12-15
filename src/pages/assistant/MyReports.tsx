@@ -42,42 +42,44 @@ export default function MyReports() {
             <thead><tr><th>Date</th><th>Shift</th><th>Check-in</th><th>Handled</th><th>Resolved</th><th>Notes</th><th>Submitted</th><th /></tr></thead>
             <tbody>{data.reports.map((r: any) => {
               const att = data.attendance.find((a: any) => a.work_date === r.work_date && a.shift === r.shift)
-              const pend = data.corrections.find((c: any) => c.report_id === r.id && c.status === 'pending')
-              return <tr key={r.id}><td>{fmtDate(r.work_date)}</td><td>{shiftBadge(r.shift)}</td><td>{fmtTime(att?.check_in_at)}</td><td>{r.chats_handled}</td><td className="font-semibold">{r.chats_resolved}</td>
+                            return <tr key={r.id}><td>{fmtDate(r.work_date)}</td><td>{shiftBadge(r.shift)}</td><td>{fmtTime(att?.check_in_at)}</td><td>{r.chats_handled}</td><td className="font-semibold">{r.chats_resolved}</td>
                 <td className="max-w-xs">{r.notes}</td><td>{fmtTime(r.submitted_at)}</td>
-                <td>{pend ? <Badge tone="amber">Correction pending</Badge> : <button className="text-xs text-brand-700 underline" onClick={() => setFix(r)}>Request correction</button>}</td></tr>
+                <td className="whitespace-nowrap space-x-2">{r.edited_at && <Badge tone="amber">edited</Badge>}
+                  <button className="text-xs text-brand-700 underline" onClick={() => setFix(r)}>Edit</button>
+                  <button className="text-xs text-rose-600 underline" onClick={async () => {
+                    if (!window.confirm(`Delete your ${r.shift} shift on ${fmtDate(r.work_date)} (check-in and report)?`)) return
+                    await supabase.from('assistant_daily_reports').delete().eq('id', r.id)
+                    await supabase.from('attendance').delete().eq('user_id', me.id).eq('work_date', r.work_date).eq('shift', r.shift)
+                    setMsg('Shift deleted.'); reload()
+                  }}>Delete</button></td></tr>
             })}</tbody></table></div>
         )}
       </Card>
-      <Card title="Correction requests" className="mt-6">
-        {!data.corrections.length ? <Empty>None.</Empty> : (
-          <table className="tbl"><thead><tr><th>Requested</th><th>New handled</th><th>New resolved</th><th>Reason</th><th>Status</th></tr></thead>
-            <tbody>{data.corrections.map((c: any) => <tr key={c.id}><td>{fmtDate(c.created_at.slice(0, 10))}</td><td>{c.new_chats_handled ?? '—'}</td><td>{c.new_chats_resolved ?? '—'}</td><td>{c.reason}</td>
-              <td><Badge tone={c.status === 'approved' ? 'green' : c.status === 'rejected' ? 'red' : 'amber'}>{c.status}</Badge></td></tr>)}</tbody></table>
-        )}
-      </Card>
-      <Correction report={fix} onClose={() => setFix(null)} onDone={() => { setFix(null); setMsg('Correction request sent to the manager.'); reload() }} />
+      <Correction report={fix} onClose={() => setFix(null)} onDone={() => { setFix(null); setMsg('Report updated.'); reload() }} />
     </>
   )
 }
 
 function Correction({ report, onClose, onDone }: { report: any; onClose: () => void; onDone: () => void }) {
-  const [h, setH] = useState(''); const [r, setR] = useState(''); const [reason, setReason] = useState(''); const [err, setErr] = useState<string | null>(null)
+  const [h, setH] = useState(''); const [r, setR] = useState(''); const [notes, setNotes] = useState(''); const [err, setErr] = useState<string | null>(null)
+  const [loadedFor, setLoadedFor] = useState<any>(null)
+  if (report && loadedFor !== report) { setLoadedFor(report); setH(String(report.chats_handled)); setR(String(report.chats_resolved)); setNotes(report.notes ?? ''); setErr(null) }
   return (
-    <Modal open={!!report} onClose={onClose} title="Request a correction">
+    <Modal open={!!report} onClose={onClose} title={report ? `Edit report · ${fmtDate(report.work_date)} ${report.shift}` : ''}>
       {report && <form className="space-y-3" onSubmit={async (e) => {
         e.preventDefault()
-        const { error } = await supabase.from('report_corrections').insert({ report_id: report.id, new_chats_handled: h ? Number(h) : null, new_chats_resolved: r ? Number(r) : null, reason })
+        if (Number(r) > Number(h)) return setErr('Resolved cannot be more than handled.')
+        const { error } = await supabase.from('assistant_daily_reports').update({ chats_handled: Number(h), chats_resolved: Number(r), notes: notes || null }).eq('id', report.id)
         if (error) setErr(error.message); else onDone()
       }}>
-        <p className="text-sm text-slate-500">Current: {report.chats_handled} handled, {report.chats_resolved} resolved ({fmtDate(report.work_date)}). The original numbers stay in the history.</p>
         <div className="grid grid-cols-2 gap-3">
-          <Field label="Correct handled"><input className="input" type="number" min={0} value={h} onChange={(e) => setH(e.target.value)} /></Field>
-          <Field label="Correct resolved"><input className="input" type="number" min={0} value={r} onChange={(e) => setR(e.target.value)} /></Field>
+          <Field label="Chats handled"><input className="input" type="number" min={0} required value={h} onChange={(e) => setH(e.target.value)} /></Field>
+          <Field label="Chats resolved"><input className="input" type="number" min={0} required value={r} onChange={(e) => setR(e.target.value)} /></Field>
         </div>
-        <Field label="Reason"><textarea className="input" required value={reason} onChange={(e) => setReason(e.target.value)} /></Field>
+        <Field label="Notes"><textarea className="input" value={notes} onChange={(e) => setNotes(e.target.value)} /></Field>
+        <p className="text-xs text-slate-400">The manager can see that the report was edited.</p>
         <ErrorBox error={err} />
-        <button className="btn-primary">Send</button>
+        <button className="btn-primary">Save changes</button>
       </form>}
     </Modal>
   )

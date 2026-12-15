@@ -85,7 +85,13 @@ export default function MySchedule() {
                   </select>
                 ) : (
                   <div className="space-y-1">
-                    {entries.length ? entries.map((x: any) => <div key={x.id}>{shiftBadge(x.shift)} {x.start_time && <span className="text-xs text-slate-400">{x.start_time.slice(0, 5)}</span>}</div>) : <span className="text-slate-300">—</span>}
+                    {entries.length ? entries.map((x: any) => <div key={x.id} className="flex items-center gap-1 flex-wrap">{shiftBadge(x.shift)} {x.start_time && <span className="text-xs text-slate-400">{x.start_time.slice(0, 5)}</span>}
+                      {d >= todayCairo() && <button title="Delete this shift (entered by mistake)" className="text-xs text-rose-600 hover:underline" onClick={async () => {
+                        if (!window.confirm(`Delete your ${x.shift} shift on ${fmtDate(d)}?`)) return
+                        setErr(null); setMsg(null)
+                        const { error } = await supabase.from('schedule_entries').delete().eq('id', x.id)
+                        if (error) setErr(error.message); else { setMsg('Shift deleted.'); reload() }
+                      }}>Delete</button>}</div>) : <span className="text-slate-300">—</span>}
                     {entries[0] && <button className="text-xs text-brand-700 underline" onClick={() => setReq({ date: d, from: entries[0].shift })}>Request change</button>}
                   </div>
                 )}
