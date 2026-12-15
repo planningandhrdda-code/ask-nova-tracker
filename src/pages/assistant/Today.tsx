@@ -84,8 +84,13 @@ export default function AssistantToday() {
         </Card>
 
         <Card title="Resolved chats" actions={data.rep && <Badge tone="green">Submitted {fmtTime(data.rep.submitted_at)}</Badge>}>
+          {!data.att && !data.rep ? (
+            <p className="text-sm text-slate-500 text-center py-8">Check in first. Then you can start counting your resolved chats here.</p>
+          ) : (
           <ResolvedReport key={`${workDate}-${shift}`} userId={me.id} workDate={workDate} shift={shift} rep={data.rep} target={me.daily_resolved_target}
-            onSubmitted={() => { setOk('Report submitted. You can still use + and − if you resolve more chats.'); reload() }} onError={setErr} />
+            onSubmitted={() => { setOk('Report submitted. You can still use + and − if you resolve more chats.'); reload() }}
+            onDeleted={() => { setOk('Report deleted. You can count again and submit a new one.'); reload() }} onError={setErr} />
+          )}
         </Card>
 
         <Card title="Feedback from your supervisor" actions={data.recs.length > 0 && <Badge tone="red">{data.recs.length} new</Badge>}>
@@ -133,8 +138,8 @@ export function Counter({ value, onChange, big = false }: { value: number; onCha
   )
 }
 
-function ResolvedReport({ userId, workDate, shift, rep, target, onSubmitted, onError }: {
-  userId: string; workDate: string; shift: string; rep: any; target: number | null; onSubmitted: () => void; onError: (e: string | null) => void
+function ResolvedReport({ userId, workDate, shift, rep, target, onSubmitted, onDeleted, onError }: {
+  userId: string; workDate: string; shift: string; rep: any; target: number | null; onSubmitted: () => void; onDeleted: () => void; onError: (e: string | null) => void
 }) {
   const key = `nova-resolved-${userId}-${workDate}-${shift}`
   const [count, setCount] = useState<number>(() => rep ? rep.chats_resolved : Number(localStorage.getItem(key) ?? 0))
@@ -179,6 +184,13 @@ function ResolvedReport({ userId, workDate, shift, rep, target, onSubmitted, onE
               onError(error ? error.message : null); if (!error) setSavedNotes(notes)
             }}>Save note</button>}
           </div>
+          <button className="text-xs text-rose-600 hover:underline w-full text-center" onClick={async () => {
+            if (!window.confirm('Delete this report? The number of resolved chats will be removed.')) return
+            window.clearTimeout(timer.current)
+            const { error } = await supabase.from('assistant_daily_reports').delete().eq('id', rep.id)
+            if (error) return onError(error.message)
+            setCount(0); setNotes(''); setSavedNotes(''); localStorage.removeItem(key); onDeleted()
+          }}>Delete report</button>
         </>
       ) : (
         <>

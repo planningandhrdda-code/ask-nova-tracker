@@ -62,6 +62,7 @@ export default function Layout() {
     return () => clearInterval(t)
   }, [profile])
 
+  const newVersion = useNewVersion()
   if (!profile) return null
   const items = NAV[profile.role]
 
@@ -94,6 +95,12 @@ export default function Layout() {
       </aside>
       {open && <div className="fixed inset-0 z-30 bg-slate-900/30 lg:hidden" onClick={() => setOpen(false)} />}
       <div className="flex-1 min-w-0">
+        {newVersion && (
+          <div className="print:hidden bg-brand-600 text-white text-sm px-4 py-2 flex items-center justify-center gap-3">
+            A new version of the app is available.
+            <button className="rounded-md bg-white text-brand-700 font-semibold px-3 py-1" onClick={() => window.location.reload()}>Refresh now</button>
+          </div>
+        )}
         <header className="print:hidden sticky top-0 z-20 h-16 bg-white/80 backdrop-blur border-b border-slate-200 flex items-center justify-between px-4 lg:px-8">
           <button className="lg:hidden text-slate-600" onClick={() => setOpen(true)}><Menu /></button>
           <div className="text-sm text-slate-500 hidden sm:block">
@@ -113,4 +120,22 @@ export default function Layout() {
       </div>
     </div>
   )
+}
+
+declare const __BUILD_ID__: string
+
+// Tells people to refresh when a newer version has been published, so nobody keeps using an old copy from the browser cache.
+function useNewVersion() {
+  const [stale, setStale] = useState(false)
+  useEffect(() => {
+    if (import.meta.env.DEV) return
+    const check = () => fetch(`${import.meta.env.BASE_URL}version.json?t=${Date.now()}`, { cache: 'no-store' })
+      .then((r) => r.json()).then((v) => { if (v.build && v.build !== __BUILD_ID__) setStale(true) }).catch(() => {})
+    check()
+    const t = setInterval(check, 3 * 60000)
+    const onFocus = () => document.visibilityState === 'visible' && check()
+    document.addEventListener('visibilitychange', onFocus)
+    return () => { clearInterval(t); document.removeEventListener('visibilitychange', onFocus) }
+  }, [])
+  return stale
 }
