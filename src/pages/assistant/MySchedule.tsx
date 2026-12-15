@@ -89,9 +89,10 @@ export default function MySchedule() {
                     {OPTIONS.map((o) => <option key={o.v} value={o.v}>{o.label}</option>)}
                   </select>
                   {(draft[d] === 'night' || draft[d] === 'both') && (
-                    <select className="input !px-2 mt-2 text-xs" value={ends[d] ?? '03:00'} onChange={(e) => setEnds({ ...ends, [d]: e.target.value })}>
-                      <option value="03:00">Until 3 AM</option><option value="01:00">Until 1 AM</option>
-                    </select>
+                    <label className="block mt-2"><span className="text-[11px] text-slate-500">Night ends at</span>
+                    <select className="input !px-2 text-sm" value={ends[d] ?? '03:00'} onChange={(e) => setEnds({ ...ends, [d]: e.target.value })}>
+                      <option value="03:00">3 AM</option><option value="01:00">1 AM</option>
+                    </select></label>
                   )}
                 </>) : (
                   <div className="space-y-1">

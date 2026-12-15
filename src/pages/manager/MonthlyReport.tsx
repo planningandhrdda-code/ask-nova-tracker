@@ -37,7 +37,7 @@ export default function MonthlyReport() {
           <div className="grid grid-cols-3 gap-4 mt-8 max-w-xl mx-auto">
             <div><div className="text-3xl font-bold">{assistants.length}</div><div className="text-xs text-slate-500">Assistants</div></div>
             <div><div className="text-3xl font-bold">{all.reduce((n, x) => n + x.s.responded, 0).toLocaleString()}</div><div className="text-xs text-slate-500">Resolved chats</div></div>
-            <div><div className="text-3xl font-bold">{all.reduce((n, x) => n + x.s.resolved, 0).toLocaleString()}</div><div className="text-xs text-slate-500">Resolved chats</div></div>
+            <div><div className="text-3xl font-bold">{(() => { const r = all.map((x) => Number(x.s.evaluation?.student_rating)).filter((v) => v > 0); return r.length ? (r.reduce((a, b) => a + b, 0) / r.length).toFixed(2) : '—' })()}</div><div className="text-xs text-slate-500">Avg students' rating</div></div>
           </div>
         </section>
         <section className="card p-6 print:break-after-page print:shadow-none">
