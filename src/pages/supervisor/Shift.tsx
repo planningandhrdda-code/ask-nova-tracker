@@ -105,7 +105,7 @@ export default function SupervisorShift() {
                   <td className="font-medium">{people[id]?.full_name}</td>
                   <td>{a ? fmtTime(a.check_in_at) : <Badge tone="red">No</Badge>}</td>
                   <td>{recs.length ? <Badge tone="green">{recs.reduce((s: number, r: any) => s + r.chat_reviews.length, 0)} chats</Badge> : <Badge tone="amber">Not yet</Badge>}</td>
-                  <td>{rep ? `${rep.chats_resolved}/${rep.chats_handled}` : '—'}</td>
+                  <td>{rep ? `${rep.chats_resolved} resolved` : '—'}</td>
                   <td>{!done && <button className="text-xs text-brand-700 underline" onClick={() => setReviewFor(id)}>Review</button>}</td>
                 </tr>
               })}</tbody></table>
@@ -120,7 +120,7 @@ export default function SupervisorShift() {
                   <li key={x.id} className="flex gap-3">
                     <span className="text-xs text-slate-400 w-12 shrink-0 pt-0.5">{fmtTime(x.created_at)}</span>
                     {x.kind === 'update' ? <span><Badge tone="blue">Update</Badge> {x.online_assistant_ids.length} online, {x.absent_assistant_ids.length} absent{x.open_chats != null && `, ${x.open_chats} open chats`}{x.problems && ` · ${x.problems}`}{x.needs_intervention && <> <Badge tone="red">Needs manager</Badge></>}</span>
-                      : <span><Badge tone="purple">Review</Badge> <b>{people[x.assistant_id]?.full_name}</b> · {x.chat_reviews.map((c: any) => c.chat_ref).join(', ')}{x.notes && ` · ${x.notes}`}{x.acknowledged_at && <> <CheckCircle2 size={13} className="inline text-emerald-600" /></>}</span>}
+                      : <span><Badge tone="purple">Review</Badge> <b>{people[x.assistant_id]?.full_name}</b> · Student ID {x.chat_reviews.map((c: any) => c.chat_ref).join(', ')}{x.notes && ` · ${x.notes}`}{x.acknowledged_at && <> <CheckCircle2 size={13} className="inline text-emerald-600" /></>}</span>}
                   </li>))}
             </ul>
           )}
@@ -170,8 +170,8 @@ function UpdateForm({ onShift, att, people, shiftId, onDone, interval, sinceLast
   )
 }
 
-type ChatRow = { chat_ref: string; resolved: boolean | null; accuracy: number | null; clarity: number | null; tone: number | null; comment: string }
-const blank = (): ChatRow => ({ chat_ref: '', resolved: null, accuracy: null, clarity: null, tone: null, comment: '' })
+type ChatRow = { chat_ref: string; is_academic: boolean | null; resolved: boolean | null; accuracy: number | null; clarity: number | null; tone: number | null; comment: string }
+const blank = (): ChatRow => ({ chat_ref: '', is_academic: null, resolved: null, accuracy: null, clarity: null, tone: null, comment: '' })
 
 function ReviewModal({ open, initial, shiftId, assistants, people, onClose, onDone }: any) {
   const [assistant, setAssistant] = useState('')
@@ -185,7 +185,8 @@ function ReviewModal({ open, initial, shiftId, assistants, people, onClose, onDo
     <Modal open={open} onClose={onClose} title="Record a supervision review">
       <form className="space-y-4" onSubmit={async (e) => {
         e.preventDefault(); setErr(null)
-        if (chats.some((c) => !c.chat_ref.trim())) return setErr('Every reviewed chat needs its Chat ID from the Support Chat Dashboard.')
+        if (chats.some((c) => !c.chat_ref.trim())) return setErr('Every reviewed chat needs the Student ID.')
+        if (chats.some((c) => c.is_academic == null)) return setErr('Choose Yes or No for "Academic question?" on every chat.')
         const { data: rec, error } = await supabase.from('supervision_records').insert({ supervisor_shift_id: shiftId, assistant_id: assistant, notes: notes || null, issues: issues || null }).select().single()
         if (error) return setErr(error.message)
         const { error: e2 } = await supabase.from('chat_reviews').insert(chats.map((c) => ({ ...c, record_id: rec.id, comment: c.comment || null })))
@@ -196,9 +197,16 @@ function ReviewModal({ open, initial, shiftId, assistants, people, onClose, onDo
         {chats.map((c, i) => (
           <div key={i} className="rounded-lg border border-slate-200 p-3 space-y-3">
             <div className="flex gap-2 items-end">
-              <Field label={`Chat ${i + 1} · Chat ID / link *`}><input className="input" value={c.chat_ref} onChange={(e) => upd(i, 'chat_ref', e.target.value)} /></Field>
+              <Field label={`Chat ${i + 1} · Student ID *`}><input className="input" value={c.chat_ref} onChange={(e) => upd(i, 'chat_ref', e.target.value)} /></Field>
               <select className="input !w-32" value={c.resolved == null ? '' : String(c.resolved)} onChange={(e) => upd(i, 'resolved', e.target.value === '' ? null : e.target.value === 'true')}><option value="">Resolved?</option><option value="true">Resolved</option><option value="false">Not resolved</option></select>
               {chats.length > 1 && <button type="button" className="text-slate-400 hover:text-rose-600 pb-2" onClick={() => setChats(chats.filter((_, j) => j !== i))}><Trash2 size={16} /></button>}
+            </div>
+            <div className="flex items-center gap-3">
+              <span className="label !mb-0">Academic question? *</span>
+              {[true, false].map((v) => (
+                <button key={String(v)} type="button" onClick={() => upd(i, 'is_academic', v)}
+                  className={`rounded-lg border px-4 py-1.5 text-sm font-medium ${c.is_academic === v ? (v ? 'bg-emerald-600 border-emerald-600 text-white' : 'bg-slate-700 border-slate-700 text-white') : 'border-slate-300 text-slate-600 hover:bg-slate-50'}`}>{v ? 'Yes' : 'No'}</button>
+              ))}
             </div>
             <div className="flex flex-wrap gap-4">
               <Rating label="Scientific accuracy" value={c.accuracy} onChange={(v) => upd(i, 'accuracy', v)} />

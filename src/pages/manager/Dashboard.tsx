@@ -18,7 +18,7 @@ export default function ManagerDashboard() {
       supabase.from('supervisor_shifts').select('*, supervisor_updates(created_at), supervision_records(assistant_id, created_at, chat_reviews(id))').eq('work_date', cur.work_date),
       supabase.from('incidents').select('id, status, severity, type, title, created_at').order('created_at', { ascending: false }).limit(300),
       supabase.from('app_settings').select('*').single(),
-      supabase.from('assistant_daily_reports').select('chats_handled, chats_resolved').eq('work_date', today),
+      supabase.from('assistant_daily_reports').select('chats_resolved').eq('work_date', today),
     ])
     return { sched: sched.data ?? [], att: att.data ?? [], reps: reps.data ?? [], sups: sups.data ?? [], inc: inc.data ?? [], settings: settings.data, todayReps: todayReps.data ?? [] }
   })
@@ -45,7 +45,7 @@ export default function ManagerDashboard() {
         <Stat label="Working now" value={workingNow.length} hint={`of ${onShiftIds.length} expected`} tone={workingNow.length < onShiftIds.length && live ? 'warn' : 'default'} />
         <Stat label="Morning / Night today" value={`${morningIds.size} / ${nightIds.size}`} />
         <Stat label="Supervisors active" value={supNow.filter((s: any) => !s.final_submitted_at).length} hint={`of ${supervisors.length}`} />
-        <Stat label="Resolved today" value={data.todayReps.reduce((s: number, r: any) => s + r.chats_resolved, 0)} hint={`${data.todayReps.reduce((s: number, r: any) => s + r.chats_handled, 0)} handled`} tone="good" />
+        <Stat label="Resolved today" value={data.todayReps.reduce((s: number, r: any) => s + r.chats_resolved, 0)} hint={`${data.todayReps.length} reports`} tone="good" />
         <Stat label="Open incidents" value={unresolved.length} hint={`${data.inc.length} total`} tone={unresolved.some((i: any) => i.severity === 'critical') ? 'bad' : 'default'} />
       </div>
 
@@ -64,7 +64,7 @@ export default function ManagerDashboard() {
                   <td>{a ? fmtTime(a.check_in_at) : <Badge tone="red">Not checked in</Badge>}</td>
                   <td>{a && !a.check_out_at ? <Badge tone="green">Working</Badge> : a ? <Badge>Checked out</Badge> : '—'}</td>
                   <td>{supd ? <Badge tone="green">Yes</Badge> : <Badge tone="amber">Not yet</Badge>}</td>
-                  <td>{rep ? <span className="font-semibold">{rep.chats_resolved}<span className="text-slate-400 font-normal">/{rep.chats_handled}</span></span> : <Badge tone={live ? 'gray' : 'red'}>Missing</Badge>}</td>
+                  <td>{rep ? <span className="font-semibold">{rep.chats_resolved}</span> : <Badge tone={live ? 'gray' : 'red'}>Missing</Badge>}</td>
                 </tr>
               })}</tbody></table></div>
           )}

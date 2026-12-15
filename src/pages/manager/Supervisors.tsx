@@ -23,7 +23,7 @@ export default function Supervisors() {
       supabase.from('supervisor_shifts').select('*, supervisor_updates(*), supervision_records(*, chat_reviews(*))').gte('work_date', from).lte('work_date', to).order('work_date', { ascending: false }),
       supabase.from('schedule_entries').select('user_id, work_date, shift').gte('work_date', from).lte('work_date', to).neq('shift', 'off'),
       supabase.from('attendance').select('user_id, work_date, shift').gte('work_date', from).lte('work_date', to),
-      supabase.from('assistant_daily_reports').select('assistant_id, work_date, shift, chats_handled').gte('work_date', from).lte('work_date', to),
+      supabase.from('assistant_daily_reports').select('assistant_id, work_date, shift, chats_resolved').gte('work_date', from).lte('work_date', to),
       supabase.from('spot_checks').select('*').gte('sent_at', from).order('sent_at', { ascending: false }),
       supabase.from('app_settings').select('*').single(),
     ])
@@ -43,8 +43,8 @@ export default function Supervisors() {
     const chats = s.supervision_records.reduce((n: number, r: any) => n + r.chat_reviews.length, 0)
     const inconsistent = s.supervision_records.filter((r: any) => {
       const rep = data.reps.find((x: any) => x.assistant_id === r.assistant_id && x.work_date === s.work_date && x.shift === s.shift)
-      const reviewed = s.supervision_records.filter((y: any) => y.assistant_id === r.assistant_id).reduce((n: number, y: any) => n + y.chat_reviews.length, 0)
-      return rep && reviewed > rep.chats_handled
+      const reviewed = s.supervision_records.filter((y: any) => y.assistant_id === r.assistant_id).reduce((n: number, y: any) => n + y.chat_reviews.filter((c: any) => c.resolved === true).length, 0)
+      return rep && reviewed > rep.chats_resolved
     }).length
     return {
       onShift: onShift.size, covered: [...covered].filter((id) => onShift.has(id)).length, expected, updates: s.supervisor_updates.length,
@@ -74,7 +74,7 @@ export default function Supervisors() {
 
   return (
     <>
-      <PageHeader title="Supervision" subtitle="Evidence of real supervision: updates, coverage, Chat IDs, spot checks, and consistency with assistants' reports."
+      <PageHeader title="Supervision" subtitle="Evidence of real supervision: updates, coverage, Student IDs, spot checks, and consistency with assistants' reports."
         actions={<>
           <input type="date" className="input !w-auto" value={from} onChange={(e) => setFrom(e.target.value)} />
           <input type="date" className="input !w-auto" value={to} onChange={(e) => setTo(e.target.value)} />
@@ -136,7 +136,7 @@ export default function Supervisors() {
           <div className="label mt-3">Timeline</div>
           <ul className="space-y-1">
             {[...detail.supervisor_updates.map((u: any) => ({ t: u.created_at, txt: `Update: ${u.online_assistant_ids.length} online, ${u.absent_assistant_ids.length} absent${u.open_chats != null ? `, ${u.open_chats} open chats` : ''}${u.problems ? ` · ${u.problems}` : ''}${u.needs_intervention ? ' · NEEDS MANAGER' : ''}` })),
-              ...detail.supervision_records.map((r: any) => ({ t: r.created_at, txt: `Review of ${people[r.assistant_id]?.full_name}: chats ${r.chat_reviews.map((c: any) => c.chat_ref).join(', ')}${r.notes ? ` · ${r.notes}` : ''}` }))]
+              ...detail.supervision_records.map((r: any) => ({ t: r.created_at, txt: `Review of ${people[r.assistant_id]?.full_name}: student IDs ${r.chat_reviews.map((c: any) => c.chat_ref).join(', ')}${r.notes ? ` · ${r.notes}` : ''}` }))]
               .sort((a, b) => a.t.localeCompare(b.t)).map((x, i) => <li key={i}><span className="text-slate-400 mr-2">{fmtTime(x.t)}</span>{x.txt}</li>)}
           </ul>
         </div>}
@@ -150,7 +150,7 @@ const Metric = ({ label, value, bad }: { label: string; value: any; bad?: boolea
 )
 
 function SpotModal({ supervisorId, minutes, people, onClose, onDone }: any) {
-  const [q, setQ] = useState('Send the Chat ID you are reviewing right now and the number of open chats.')
+  const [q, setQ] = useState('Send the Student ID of the chat you are reviewing right now and the number of open chats.')
   const [m, setM] = useState(minutes)
   const [err, setErr] = useState<string | null>(null)
   return (
@@ -177,11 +177,11 @@ function Calibration({ from, to, people }: { from: string; to: string; people: R
   }, [from, to])
   return (
     <Card title="Calibration: re-check a random sample" className="mt-6" actions={<button className="btn-secondary !py-1" onClick={reload}>New sample</button>}>
-      <p className="text-sm text-slate-500 mb-3">Open each Chat ID in the Support Chat Dashboard and rate its accuracy yourself. The gap between your rating and the supervisor's shows how reliable their reviews are.</p>
+      <p className="text-sm text-slate-500 mb-3">Look up each Student ID's chat in the Support Chat Dashboard and rate its accuracy yourself. The gap between your rating and the supervisor's shows how reliable their reviews are.</p>
       {!data?.length ? <Empty>No unchecked reviews in this period.</Empty> : (
         <ul className="divide-y divide-slate-100">{data.map((c: any) => (
           <li key={c.id} className="py-3 flex flex-wrap items-center justify-between gap-3 text-sm">
-            <div><div className="font-medium">Chat {c.chat_ref}</div><div className="text-xs text-slate-500">{people[c.supervision_records?.supervisor_shifts?.supervisor_id]?.full_name} rated {people[c.supervision_records?.assistant_id]?.full_name}: accuracy {c.accuracy ?? '—'}/5</div></div>
+            <div><div className="font-medium">Student ID {c.chat_ref}{c.is_academic === true ? ' (academic)' : c.is_academic === false ? ' (not academic)' : ''}</div><div className="text-xs text-slate-500">{people[c.supervision_records?.supervisor_shifts?.supervisor_id]?.full_name} rated {people[c.supervision_records?.assistant_id]?.full_name}: accuracy {c.accuracy ?? '—'}/5</div></div>
             <Rating value={null} onChange={async (v) => { await supabase.from('chat_reviews').update({ manager_accuracy: v, manager_reviewed_at: new Date().toISOString() }).eq('id', c.id); reload() }} />
           </li>
         ))}</ul>

@@ -1,6 +1,6 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { CheckCircle2, LogIn, LogOut } from 'lucide-react'
+import { CheckCircle2, LogIn, LogOut, Minus, Plus } from 'lucide-react'
 import { supabase } from '../../lib/supabase'
 import { useAuth } from '../../lib/auth'
 import { useLoad } from '../../lib/hooks'
@@ -24,15 +24,11 @@ export default function AssistantToday() {
       supabase.from('schedule_entries').select('*').eq('user_id', me.id).gte('work_date', addDays(today, -1)).lte('work_date', addDays(today, 1)),
       supabase.from('supervision_records').select('*, chat_reviews(*), supervisor_shifts(supervisor_id, profiles:supervisor_id(full_name))').eq('assistant_id', me.id).is('acknowledged_at', null).order('created_at', { ascending: false }),
       supabase.from('lessons').select('*, lesson_views(user_id)').order('released_on', { ascending: false }).limit(1).maybeSingle(),
-      supabase.from('assistant_daily_reports').select('work_date, chats_handled, chats_resolved').eq('assistant_id', me.id).gte('work_date', monthStart(today)),
+      supabase.from('assistant_daily_reports').select('work_date, chats_resolved').eq('assistant_id', me.id).gte('work_date', monthStart(today)),
     ])
     return { att: att.data, rep: rep.data, sched: sched.data ?? [], recs: recs.data ?? [], lesson: lesson.data, month: month.data ?? [] }
   }, [workDate, shift])
 
-  const [handled, setHandled] = useState('')
-  const [resolved, setResolved] = useState('')
-  const [notes, setNotes] = useState('')
-  const [editing, setEditing] = useState(false)
 
   async function run(fn: () => PromiseLike<{ error: any }>, msg: string) {
     setErr(null); setOk(null)
@@ -87,32 +83,9 @@ export default function AssistantToday() {
           )}
         </Card>
 
-        <Card title="End-of-shift report">
-          {data.rep && !editing ? (
-            <div className="space-y-2 text-sm">
-              <div className="flex gap-6"><div><div className="label">Handled</div><div className="text-2xl font-bold">{data.rep.chats_handled}</div></div>
-                <div><div className="label">Resolved</div><div className="text-2xl font-bold text-emerald-600">{data.rep.chats_resolved}</div></div></div>
-              {data.rep.notes && <p className="text-slate-600">{data.rep.notes}</p>}
-              <p className="text-xs text-slate-400">Submitted {fmtTime(data.rep.submitted_at)}{data.rep.edited_at && ` · edited ${fmtTime(data.rep.edited_at)}`}.</p>
-              <button className="btn-secondary !py-1" onClick={() => { setHandled(String(data.rep.chats_handled)); setResolved(String(data.rep.chats_resolved)); setNotes(data.rep.notes ?? ''); setEditing(true) }}>Edit report</button>
-            </div>
-          ) : (
-            <form className="space-y-3" onSubmit={(e) => {
-              e.preventDefault()
-              if (Number(resolved) > Number(handled)) { setErr('Resolved cannot be more than handled.'); return }
-              if (data.rep) run(() => supabase.from('assistant_daily_reports').update({ chats_handled: Number(handled), chats_resolved: Number(resolved), notes: notes || null }).eq('id', data.rep.id), 'Report updated.').then(() => setEditing(false))
-              else run(() => supabase.from('assistant_daily_reports').insert({ assistant_id: me.id, work_date: workDate, shift, chats_handled: Number(handled), chats_resolved: Number(resolved), notes: notes || null }), 'Report submitted. Thank you!')
-            }}>
-              <div className="grid grid-cols-2 gap-3">
-                <Field label="Chats handled"><input className="input" type="number" min={0} required value={handled} onChange={(e) => setHandled(e.target.value)} /></Field>
-                <Field label="Chats resolved *"><input className="input" type="number" min={0} required value={resolved} onChange={(e) => setResolved(e.target.value)} /></Field>
-              </div>
-              <Field label="Notes (optional)"><textarea className="input" rows={2} value={notes} onChange={(e) => setNotes(e.target.value)} /></Field>
-              <p className="text-xs text-slate-400">Take the numbers from the Support Chat Dashboard. You can edit later if you made a mistake.</p>
-              <div className="flex gap-2">{editing && <button type="button" className="btn-secondary" onClick={() => setEditing(false)}>Cancel</button>}
-              <button className="btn-primary flex-1">{editing ? 'Save changes' : 'Submit report'}</button></div>
-            </form>
-          )}
+        <Card title="Resolved chats" actions={data.rep && <Badge tone="green">Submitted {fmtTime(data.rep.submitted_at)}</Badge>}>
+          <ResolvedReport key={`${workDate}-${shift}`} userId={me.id} workDate={workDate} shift={shift} rep={data.rep} target={me.daily_resolved_target}
+            onSubmitted={() => { setOk('Report submitted. You can still use + and − if you resolve more chats.'); reload() }} onError={setErr} />
         </Card>
 
         <Card title="Feedback from your supervisor" actions={data.recs.length > 0 && <Badge tone="red">{data.recs.length} new</Badge>}>
@@ -123,7 +96,7 @@ export default function AssistantToday() {
                   <div className="text-xs text-slate-400 mb-1">{r.supervisor_shifts?.profiles?.full_name} · {fmtTime(r.created_at)} · {r.chat_reviews.length} chat(s) reviewed</div>
                   {r.notes && <p>{r.notes}</p>}
                   {r.issues && <p className="text-rose-600 mt-1">Issue: {r.issues}</p>}
-                  {r.chat_reviews.map((c: any) => <div key={c.id} className="text-xs text-slate-500 mt-1">Chat {c.chat_ref}: accuracy {c.accuracy ?? '—'}/5, clarity {c.clarity ?? '—'}/5, tone {c.tone ?? '—'}/5 {c.comment && `· ${c.comment}`}</div>)}
+                  {r.chat_reviews.map((c: any) => <div key={c.id} className="text-xs text-slate-500 mt-1">Student ID {c.chat_ref}: accuracy {c.accuracy ?? '—'}/5, clarity {c.clarity ?? '—'}/5, tone {c.tone ?? '—'}/5 {c.comment && `· ${c.comment}`}</div>)}
                   <button className="btn-secondary mt-2 !py-1" onClick={() => run(() => supabase.from('supervision_records').update({ acknowledged_at: new Date().toISOString() }).eq('id', r.id), 'Feedback acknowledged.')}>Got it ✓</button>
                 </li>
               ))}
@@ -144,5 +117,76 @@ export default function AssistantToday() {
         </Card>
       </div>
     </>
+  )
+}
+
+export function Counter({ value, onChange, big = false }: { value: number; onChange: (v: number) => void; big?: boolean }) {
+  const sz = big ? 'h-16 w-16' : 'h-10 w-10'
+  return (
+    <div className="flex items-center justify-center gap-4 select-none">
+      <button type="button" aria-label="Minus one" className={`${sz} rounded-full border-2 border-slate-300 text-slate-600 flex items-center justify-center hover:bg-slate-50 disabled:opacity-40`}
+        disabled={value <= 0} onClick={() => onChange(Math.max(0, value - 1))}><Minus size={big ? 28 : 18} /></button>
+      <div className={`${big ? 'text-6xl w-28' : 'text-3xl w-16'} font-bold text-center tabular-nums text-emerald-600`}>{value}</div>
+      <button type="button" aria-label="Plus one" className={`${sz} rounded-full bg-emerald-600 text-white flex items-center justify-center hover:bg-emerald-700 shadow`}
+        onClick={() => onChange(value + 1)}><Plus size={big ? 28 : 18} /></button>
+    </div>
+  )
+}
+
+function ResolvedReport({ userId, workDate, shift, rep, target, onSubmitted, onError }: {
+  userId: string; workDate: string; shift: string; rep: any; target: number | null; onSubmitted: () => void; onError: (e: string | null) => void
+}) {
+  const key = `nova-resolved-${userId}-${workDate}-${shift}`
+  const [count, setCount] = useState<number>(() => rep ? rep.chats_resolved : Number(localStorage.getItem(key) ?? 0))
+  const [notes, setNotes] = useState<string>(rep?.notes ?? '')
+  const [savedNotes, setSavedNotes] = useState<string>(rep?.notes ?? '')
+  const [saving, setSaving] = useState(false)
+  const timer = useRef<number | undefined>(undefined)
+
+  // Before submitting, keep the running count on this device so it survives a refresh.
+  useEffect(() => { if (!rep) localStorage.setItem(key, String(count)) }, [count, rep, key])
+
+  function change(v: number) {
+    setCount(v)
+    if (!rep) return
+    // After submitting, every + / − is saved straight away (short delay so quick taps become one save).
+    window.clearTimeout(timer.current)
+    timer.current = window.setTimeout(async () => {
+      setSaving(true)
+      const { error } = await supabase.from('assistant_daily_reports').update({ chats_resolved: v }).eq('id', rep.id)
+      setSaving(false); onError(error ? error.message : null)
+    }, 600)
+  }
+
+  async function submit() {
+    onError(null)
+    const { error } = await supabase.from('assistant_daily_reports').insert({ assistant_id: userId, work_date: workDate, shift, chats_resolved: count, notes: notes || null })
+    if (error) return onError(error.message.includes('duplicate') ? 'Already submitted for this shift.' : error.message)
+    localStorage.removeItem(key); onSubmitted()
+  }
+
+  return (
+    <div className="space-y-4">
+      <p className="text-sm text-slate-500 text-center">Press <b>+</b> every time you resolve a chat.{target ? ` Daily target: ${target}.` : ''}</p>
+      <Counter big value={count} onChange={change} />
+      {rep ? (
+        <>
+          <p className="text-xs text-center text-slate-400">{saving ? 'Saving…' : 'Saved automatically'}{rep.edited_at && ` · last change ${fmtTime(rep.edited_at)}`}</p>
+          <div className="flex gap-2">
+            <input className="input" placeholder="Notes (optional)" value={notes} onChange={(e) => setNotes(e.target.value)} />
+            {notes !== savedNotes && <button className="btn-secondary" onClick={async () => {
+              const { error } = await supabase.from('assistant_daily_reports').update({ notes: notes || null }).eq('id', rep.id)
+              onError(error ? error.message : null); if (!error) setSavedNotes(notes)
+            }}>Save note</button>}
+          </div>
+        </>
+      ) : (
+        <>
+          <input className="input" placeholder="Notes (optional)" value={notes} onChange={(e) => setNotes(e.target.value)} />
+          <button className="btn-primary w-full py-3" onClick={submit}>Submit report</button>
+          <p className="text-xs text-center text-slate-400">After you submit, you can still press + or − to fix the number.</p>
+        </>
+      )}
+    </div>
   )
 }

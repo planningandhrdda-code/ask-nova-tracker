@@ -47,7 +47,7 @@ export default function Requests() {
         {!data.corr.length ? <Empty>None.</Empty> : (
           <div className="overflow-x-auto -m-5"><table className="tbl"><thead><tr><th>Sent</th><th>Assistant</th><th>Report</th><th>Original</th><th>Requested</th><th>Reason</th><th>Status</th></tr></thead>
             <tbody>{data.corr.map((c: any) => { const r = c.assistant_daily_reports; return <tr key={c.id}><td>{fmtDateTime(c.created_at)}</td><td className="font-medium">{people[c.requested_by]?.full_name}</td>
-              <td>{fmtDate(r?.work_date)} {shiftBadge(r?.shift)}</td><td>{r?.chats_resolved}/{r?.chats_handled}</td><td>{c.new_chats_resolved ?? r?.chats_resolved}/{c.new_chats_handled ?? r?.chats_handled}</td><td>{c.reason}</td>
+              <td>{fmtDate(r?.work_date)} {shiftBadge(r?.shift)}</td><td>{r?.chats_resolved}</td><td>{c.new_chats_resolved ?? r?.chats_resolved}</td><td>{c.reason}</td>
               <td>{c.status === 'pending' ? <div className="flex gap-1"><button className="btn-primary !py-1 !px-2" onClick={() => decideCorrection(c, true)}>Approve</button><button className="btn-secondary !py-1 !px-2" onClick={() => decideCorrection(c, false)}>Reject</button></div> : <Badge tone={tone(c.status)}>{c.status}</Badge>}</td></tr> })}</tbody></table></div>
         )}
         <p className="text-xs text-slate-400 mt-6">Approved corrections update the report. The original numbers are kept in the audit log.</p>

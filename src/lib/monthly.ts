@@ -5,7 +5,7 @@ import { avg, pct } from './ui'
 export async function loadMonth(month: string) {
   const from = monthStart(month), to = monthEnd(month)
   const [reps, revs, evals, lessons, disc] = await Promise.all([
-    supabase.from('assistant_daily_reports').select('assistant_id, work_date, chats_handled, chats_resolved').gte('work_date', from).lte('work_date', to).limit(10000),
+    supabase.from('assistant_daily_reports').select('assistant_id, work_date, chats_resolved').gte('work_date', from).lte('work_date', to).limit(10000),
     supabase.from('chat_reviews').select('accuracy, clarity, tone, supervision_records(assistant_id)').gte('created_at', from).lt('created_at', addDays(to, 1)).limit(10000),
     supabase.from('monthly_evaluations').select('*').eq('month', from),
     supabase.from('lessons').select('id, lesson_views(user_id)').gte('released_on', from).lte('released_on', to),
@@ -22,7 +22,7 @@ export function statsFor(m: MonthData, id: string) {
   const d = m.disc.filter((x: any) => x.assistant_id === id)
   const weeks = Math.max(1, Math.round((new Date(m.to).getTime() - new Date(m.from).getTime()) / (7 * 86400000)))
   return {
-    responded: rs.reduce((s: number, r: any) => s + r.chats_handled, 0),
+    responded: rs.reduce((s: number, r: any) => s + r.chats_resolved, 0),
     resolved: rs.reduce((s: number, r: any) => s + r.chats_resolved, 0),
     shifts: rs.length,
     shiftsPerWeek: Math.round((rs.length / weeks) * 10) / 10,

@@ -30,7 +30,7 @@ export default function Analytics() {
     const quality = avg(rv.flatMap((r: any) => [r.accuracy, r.clarity, r.tone].filter(Boolean)))
     const resolved = rs.reduce((s: number, r: any) => s + r.chats_resolved, 0)
     return {
-      p, shifts: rs.length, handled: rs.reduce((s: number, r: any) => s + r.chats_handled, 0), resolved,
+      p, shifts: rs.length, resolved,
       avg: rs.length ? Math.round(resolved / rs.length) : 0, quality, reviewed: rv.length,
       checkins: data.att.filter((a: any) => a.user_id === p.id).length,
     }
@@ -52,7 +52,7 @@ export default function Analytics() {
     return { name: s.full_name.split(' ')[0] + "'s group", ...sumBy((r) => ids.has(r.assistant_id)) }
   })
   const totalRes = data.reports.reduce((s: number, r: any) => s + r.chats_resolved, 0)
-  const tableRows = rows.map((r) => ({ Assistant: r.p.full_name, Category: categoryLabel(r.p.category), Group: people[r.p.discussion_supervisor_id ?? '']?.full_name ?? '', Shifts: r.shifts, Handled: r.handled, Resolved: r.resolved, 'Avg resolved/shift': r.avg, 'Quality (1-5)': r.quality || '', 'Chats reviewed': r.reviewed }))
+  const tableRows = rows.map((r) => ({ Assistant: r.p.full_name, Category: categoryLabel(r.p.category), Group: people[r.p.discussion_supervisor_id ?? '']?.full_name ?? '', Shifts: r.shifts, 'Resolved chats': r.resolved, 'Avg resolved/shift': r.avg, 'Quality (1-5)': r.quality || '', 'Chats reviewed': r.reviewed }))
 
   return (
     <>
@@ -65,7 +65,7 @@ export default function Analytics() {
       </>} />
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-6">
         <Stat label="Resolved chats" value={totalRes.toLocaleString()} tone="good" />
-        <Stat label="Handled chats" value={data.reports.reduce((s: number, r: any) => s + r.chats_handled, 0).toLocaleString()} />
+        <Stat label="Active assistants" value={new Set(data.reports.map((r: any) => r.assistant_id)).size} />
         <Stat label="Shift reports" value={data.reports.length} />
         <Stat label="Avg resolved / working day" value={days.length ? Math.round(totalRes / days.length) : 0} />
       </div>
@@ -81,14 +81,14 @@ export default function Analytics() {
       </div>
       <Card title="Assistants" actions={<div className="flex gap-2">
         <select className="input !py-1 !w-auto" value={sort} onChange={(e) => setSort(e.target.value as any)}><option value="resolved">Sort: resolved</option><option value="avg">Sort: avg/shift</option><option value="name">Sort: name</option></select>
-        <button className="btn-secondary !py-1" onClick={() => exportExcel(`productivity-${from}-to-${to}`, [{ name: 'Assistants', rows: tableRows }, { name: 'Daily reports', rows: data.reports.map((r: any) => ({ Date: r.work_date, Shift: r.shift, Assistant: people[r.assistant_id]?.full_name, Handled: r.chats_handled, Resolved: r.chats_resolved, Notes: r.notes })) }])}>Excel</button>
+        <button className="btn-secondary !py-1" onClick={() => exportExcel(`productivity-${from}-to-${to}`, [{ name: 'Assistants', rows: tableRows }, { name: 'Daily reports', rows: data.reports.map((r: any) => ({ Date: r.work_date, Shift: r.shift, Assistant: people[r.assistant_id]?.full_name, 'Resolved chats': r.chats_resolved, Notes: r.notes })) }])}>Excel</button>
         <button className="btn-secondary !py-1" onClick={() => exportPdf(`productivity-${from}-to-${to}`, 'Assistant productivity', tableRows, `${from} to ${to}`)}>PDF</button>
       </div>}>
         <div className="overflow-x-auto -m-5"><table className="tbl">
-          <thead><tr><th>#</th><th>Assistant</th><th>Category</th><th>Shifts</th><th>Handled</th><th>Resolved</th><th>Avg / shift</th><th>Target</th><th>Quality</th><th>Reviewed</th></tr></thead>
+          <thead><tr><th>#</th><th>Assistant</th><th>Category</th><th>Shifts</th><th>Resolved</th><th>Avg / shift</th><th>Target</th><th>Quality</th><th>Reviewed</th></tr></thead>
           <tbody>{rows.map((r, i) => {
             const t = r.p.daily_resolved_target
-            return <tr key={r.p.id}><td className="text-slate-400">{i + 1}</td><td className="font-medium">{r.p.full_name}</td><td>{categoryLabel(r.p.category)}</td><td>{r.shifts}</td><td>{r.handled}</td>
+            return <tr key={r.p.id}><td className="text-slate-400">{i + 1}</td><td className="font-medium">{r.p.full_name}</td><td>{categoryLabel(r.p.category)}</td><td>{r.shifts}</td>
               <td className="font-semibold">{r.resolved}</td><td>{r.avg}</td>
               <td>{t ? <div className="w-24 h-2 rounded-full bg-slate-100"><div className={`h-2 rounded-full ${r.avg >= t ? 'bg-emerald-500' : 'bg-amber-500'}`} style={{ width: `${Math.min(100, (r.avg / t) * 100)}%` }} /></div> : '—'}</td>
               <td>{r.quality || '—'}</td><td>{r.reviewed}</td></tr>

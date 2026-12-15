@@ -44,7 +44,7 @@ function EvalCard({ a, month, stats, supName, onSaved }: any) {
   return (
     <Card title={<span>{a.full_name} {stats.evaluation ? <Badge tone="green">Evaluated</Badge> : <Badge tone="amber">Pending</Badge>}</span>} actions={<button className="text-sm text-brand-700 underline" onClick={() => setOpen(!open)}>{open ? 'Close' : 'Write evaluation'}</button>}>
       <div className="grid grid-cols-3 md:grid-cols-7 gap-3 text-sm">
-        <Mini label="Responded chats" value={stats.responded} /><Mini label="Resolved" value={stats.resolved} /><Mini label="Shifts/week" value={stats.shiftsPerWeek} />
+        <Mini label="Resolved chats" value={stats.resolved} /><Mini label="Shifts/week" value={stats.shiftsPerWeek} />
         <Mini label="Quality (1-5)" value={stats.quality || '—'} /><Mini label="Discussions" value={stats.discussion} /><Mini label="Lessons watched" value={stats.lessonsWatched} />
         <Mini label="Students' rating" value={e.student_rating ?? '—'} />
       </div>
