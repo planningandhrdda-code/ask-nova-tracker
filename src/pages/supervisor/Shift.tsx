@@ -1,0 +1,256 @@
+import { useEffect, useState } from 'react'
+import { AlertTriangle, CheckCircle2, Clock, LogIn, Plus, Trash2 } from 'lucide-react'
+import { supabase } from '../../lib/supabase'
+import { useAuth } from '../../lib/auth'
+import { byId, useLoad, useTeam } from '../../lib/hooks'
+import { Badge, Card, Empty, ErrorBox, Field, Loading, Modal, PageHeader, Rating, Stat, Success, shiftBadge } from '../../lib/ui'
+import { addDays, currentShift, fmtDate, fmtTime, minutesSince } from '../../lib/time'
+
+export default function SupervisorShift() {
+  const { profile } = useAuth()
+  const me = profile!
+  const cur = currentShift()
+  const [workDate, setWorkDate] = useState(cur.work_date)
+  const [shift, setShift] = useState<'morning' | 'night'>(cur.shift)
+  const team = useTeam()
+  const people = byId(team.data)
+  const [err, setErr] = useState<string | null>(null)
+  const [ok, setOk] = useState<string | null>(null)
+  const [reviewFor, setReviewFor] = useState<string | null>(null)
+  const [, tick] = useState(0)
+  useEffect(() => { const t = setInterval(() => tick((x) => x + 1), 30000); return () => clearInterval(t) }, [])
+
+  const { data, loading, reload } = useLoad(async () => {
+    const { data: ss } = await supabase.from('supervisor_shifts').select('*').eq('supervisor_id', me.id).eq('work_date', workDate).eq('shift', shift).maybeSingle()
+    const [sched, att, reps, settings] = await Promise.all([
+      supabase.from('schedule_entries').select('user_id').eq('work_date', workDate).eq('shift', shift),
+      supabase.from('attendance').select('*').eq('work_date', workDate).eq('shift', shift),
+      supabase.from('assistant_daily_reports').select('*').eq('work_date', workDate).eq('shift', shift),
+      supabase.from('app_settings').select('*').single(),
+    ])
+    let updates: any[] = [], records: any[] = [], spots: any[] = []
+    if (ss) {
+      const [u, r, s] = await Promise.all([
+        supabase.from('supervisor_updates').select('*').eq('supervisor_shift_id', ss.id).order('created_at', { ascending: false }),
+        supabase.from('supervision_records').select('*, chat_reviews(*)').eq('supervisor_shift_id', ss.id).order('created_at', { ascending: false }),
+        supabase.from('spot_checks').select('*').eq('supervisor_id', me.id).is('responded_at', null),
+      ])
+      updates = u.data ?? []; records = r.data ?? []; spots = s.data ?? []
+    }
+    const onShift = Array.from(new Set([...(sched.data ?? []).map((x: any) => x.user_id), ...(att.data ?? []).map((x: any) => x.user_id)]))
+    return { ss, onShift, att: att.data ?? [], reps: reps.data ?? [], updates, records, spots, settings: settings.data }
+  }, [workDate, shift])
+
+  async function run(fn: () => PromiseLike<{ error: any }>, msg: string) {
+    setErr(null); setOk(null)
+    const { error } = await fn()
+    if (error) setErr(error.message); else { setOk(msg); reload() }
+  }
+
+  const header = (
+    <PageHeader title="My Shift" subtitle="Check in, send updates during the shift, record every review, then submit the final report."
+      actions={<>
+        <select className="input !w-auto" value={workDate} onChange={(e) => setWorkDate(e.target.value)}>
+          {[cur.work_date, addDays(cur.work_date, -1)].map((d) => <option key={d} value={d}>{fmtDate(d)}</option>)}
+        </select>
+        <select className="input !w-auto" value={shift} onChange={(e) => setShift(e.target.value as any)}><option value="morning">Morning</option><option value="night">Night</option></select>
+      </>} />
+  )
+  if (loading || !data || team.loading) return <>{header}<Loading /></>
+
+  if (!data.ss) return (
+    <>{header}<ErrorBox error={err} />
+      <Card><div className="text-center py-8 space-y-4">
+        <p className="text-slate-500">You haven't checked in for the {shift} shift on {fmtDate(workDate)}.</p>
+        <button className="btn-primary px-8 py-3" onClick={() => run(() => supabase.from('supervisor_shifts').insert({ supervisor_id: me.id, work_date: workDate, shift }), 'Checked in.')}><LogIn size={18} /> Check in to start supervising</button>
+      </div></Card></>
+  )
+
+  const ss = data.ss
+  const done = !!ss.final_submitted_at
+  const interval = data.settings?.update_interval_minutes ?? 60
+  const lastUpdate = data.updates[0]?.created_at ?? ss.check_in_at
+  const sinceLast = minutesSince(lastUpdate)
+  const overdue = !done && sinceLast > interval + (data.settings?.update_grace_minutes ?? 15)
+  const supervised = new Set(data.records.map((r: any) => r.assistant_id))
+  const chatsReviewed = data.records.reduce((s: number, r: any) => s + r.chat_reviews.length, 0)
+  const notSupervised = data.onShift.filter((id) => !supervised.has(id))
+
+  return (
+    <>
+      {header}
+      <ErrorBox error={err} />{ok && <Success>{ok}</Success>}
+      {data.spots.map((s: any) => <SpotCheck key={s.id} spot={s} onDone={() => { setOk('Spot check answered.'); reload() }} />)}
+
+      <div className="grid grid-cols-2 lg:grid-cols-5 gap-3 mb-6">
+        <Stat label="Checked in" value={fmtTime(ss.check_in_at)} hint={shiftBadge(shift)} />
+        <Stat label="Updates sent" value={data.updates.length} hint={`Last ${sinceLast} min ago`} tone={overdue ? 'bad' : 'default'} />
+        <Stat label="Assistants supervised" value={`${supervised.size}/${data.onShift.length}`} tone={notSupervised.length ? 'warn' : 'good'} />
+        <Stat label="Chats reviewed" value={chatsReviewed} />
+        <Stat label="Final report" value={done ? 'Submitted' : 'Pending'} tone={done ? 'good' : 'warn'} />
+      </div>
+      {overdue && <div className="rounded-lg bg-rose-50 text-rose-700 px-4 py-3 mb-6 flex items-center gap-2"><AlertTriangle size={18} /> Your periodic update is overdue. Send one now.</div>}
+
+      <div className="grid lg:grid-cols-2 gap-6">
+        {!done && <UpdateForm onShift={data.onShift} att={data.att} people={people} shiftId={ss.id} onDone={() => { setOk('Update sent.'); reload() }} interval={interval} sinceLast={sinceLast} />}
+
+        <Card title="Coverage" actions={!done && <button className="btn-primary !py-1" onClick={() => setReviewFor('')}><Plus size={14} /> Add review</button>}>
+          {!data.onShift.length ? <Empty>No assistants scheduled or checked in for this shift yet.</Empty> : (
+            <table className="tbl -mx-5 -my-5"><thead><tr><th>Assistant</th><th>Check-in</th><th>Reviews</th><th>Report</th><th /></tr></thead>
+              <tbody>{data.onShift.map((id) => {
+                const recs = data.records.filter((r: any) => r.assistant_id === id)
+                const a = data.att.find((x: any) => x.user_id === id)
+                const rep = data.reps.find((x: any) => x.assistant_id === id)
+                return <tr key={id}>
+                  <td className="font-medium">{people[id]?.full_name}</td>
+                  <td>{a ? fmtTime(a.check_in_at) : <Badge tone="red">No</Badge>}</td>
+                  <td>{recs.length ? <Badge tone="green">{recs.reduce((s: number, r: any) => s + r.chat_reviews.length, 0)} chats</Badge> : <Badge tone="amber">Not yet</Badge>}</td>
+                  <td>{rep ? `${rep.chats_resolved}/${rep.chats_handled}` : '—'}</td>
+                  <td>{!done && <button className="text-xs text-brand-700 underline" onClick={() => setReviewFor(id)}>Review</button>}</td>
+                </tr>
+              })}</tbody></table>
+          )}
+        </Card>
+
+        <Card title="Supervision log" className="lg:col-span-2">
+          {!data.records.length && !data.updates.length ? <Empty>Nothing recorded yet.</Empty> : (
+            <ul className="space-y-2 text-sm">
+              {[...data.records.map((r: any) => ({ ...r, kind: 'review' })), ...data.updates.map((u: any) => ({ ...u, kind: 'update' }))]
+                .sort((a, b) => b.created_at.localeCompare(a.created_at)).map((x: any) => (
+                  <li key={x.id} className="flex gap-3">
+                    <span className="text-xs text-slate-400 w-12 shrink-0 pt-0.5">{fmtTime(x.created_at)}</span>
+                    {x.kind === 'update' ? <span><Badge tone="blue">Update</Badge> {x.online_assistant_ids.length} online, {x.absent_assistant_ids.length} absent{x.open_chats != null && `, ${x.open_chats} open chats`}{x.problems && ` · ${x.problems}`}{x.needs_intervention && <> <Badge tone="red">Needs manager</Badge></>}</span>
+                      : <span><Badge tone="purple">Review</Badge> <b>{people[x.assistant_id]?.full_name}</b> · {x.chat_reviews.map((c: any) => c.chat_ref).join(', ')}{x.notes && ` · ${x.notes}`}{x.acknowledged_at && <> <CheckCircle2 size={13} className="inline text-emerald-600" /></>}</span>}
+                  </li>))}
+            </ul>
+          )}
+        </Card>
+
+        <FinalReport ss={ss} done={done} supervisedCount={supervised.size} chatsReviewed={chatsReviewed} notSupervised={notSupervised.map((id) => people[id]?.full_name)}
+          onDone={() => { setOk('Final report submitted. Shift complete.'); reload() }} />
+      </div>
+      <ReviewModal open={reviewFor !== null} initial={reviewFor ?? ''} shiftId={ss.id} assistants={data.onShift.length ? data.onShift : (team.data ?? []).filter((p) => p.role === 'assistant' && p.active).map((p) => p.id)} people={people}
+        onClose={() => setReviewFor(null)} onDone={() => { setReviewFor(null); setOk('Review saved and sent to the assistant.'); reload() }} />
+    </>
+  )
+}
+
+function UpdateForm({ onShift, att, people, shiftId, onDone, interval, sinceLast }: any) {
+  const [online, setOnline] = useState<Record<string, boolean>>({})
+  const [openChats, setOpenChats] = useState('')
+  const [problems, setProblems] = useState('')
+  const [needs, setNeeds] = useState(false)
+  const [err, setErr] = useState<string | null>(null)
+  useEffect(() => { setOnline(Object.fromEntries(onShift.map((id: string) => [id, att.some((a: any) => a.user_id === id && !a.check_out_at)]))) }, [onShift.join(','), att.length])
+  return (
+    <Card title={<span className="flex items-center gap-2"><Clock size={16} /> Periodic update</span>} actions={<span className={`text-xs ${sinceLast > interval ? 'text-rose-600 font-semibold' : 'text-slate-400'}`}>due every {interval} min</span>}>
+      <form className="space-y-3" onSubmit={async (e) => {
+        e.preventDefault()
+        const ids = Object.keys(online)
+        const { error } = await supabase.from('supervisor_updates').insert({
+          supervisor_shift_id: shiftId, online_assistant_ids: ids.filter((i) => online[i]), absent_assistant_ids: ids.filter((i) => !online[i]),
+          open_chats: openChats ? Number(openChats) : null, problems: problems || null, needs_intervention: needs,
+        })
+        if (error) setErr(error.message); else { setProblems(''); setNeeds(false); setOpenChats(''); onDone() }
+      }}>
+        <div><span className="label">Who is active right now? (tap to toggle)</span>
+          <div className="flex flex-wrap gap-2">{onShift.map((id: string) => (
+            <button type="button" key={id} onClick={() => setOnline({ ...online, [id]: !online[id] })}
+              className={`rounded-full px-3 py-1 text-xs font-medium border ${online[id] ? 'bg-emerald-50 border-emerald-300 text-emerald-700' : 'bg-rose-50 border-rose-200 text-rose-600 line-through'}`}>{people[id]?.full_name}</button>
+          ))}{!onShift.length && <span className="text-sm text-slate-400">No one on shift yet.</span>}</div></div>
+        <div className="grid grid-cols-2 gap-3">
+          <Field label="Open chats now"><input className="input" type="number" min={0} value={openChats} onChange={(e) => setOpenChats(e.target.value)} /></Field>
+          <label className="flex items-center gap-2 text-sm mt-6"><input type="checkbox" checked={needs} onChange={(e) => setNeeds(e.target.checked)} /> I need the manager</label>
+        </div>
+        <Field label="Problems (optional)"><input className="input" value={problems} onChange={(e) => setProblems(e.target.value)} /></Field>
+        <ErrorBox error={err} />
+        <button className="btn-primary w-full">Send update</button>
+      </form>
+    </Card>
+  )
+}
+
+type ChatRow = { chat_ref: string; resolved: boolean | null; accuracy: number | null; clarity: number | null; tone: number | null; comment: string }
+const blank = (): ChatRow => ({ chat_ref: '', resolved: null, accuracy: null, clarity: null, tone: null, comment: '' })
+
+function ReviewModal({ open, initial, shiftId, assistants, people, onClose, onDone }: any) {
+  const [assistant, setAssistant] = useState('')
+  const [chats, setChats] = useState<ChatRow[]>([blank()])
+  const [notes, setNotes] = useState('')
+  const [issues, setIssues] = useState('')
+  const [err, setErr] = useState<string | null>(null)
+  useEffect(() => { if (open) { setAssistant(initial); setChats([blank()]); setNotes(''); setIssues(''); setErr(null) } }, [open, initial])
+  const upd = (i: number, k: keyof ChatRow, v: any) => setChats(chats.map((c, j) => (j === i ? { ...c, [k]: v } : c)))
+  return (
+    <Modal open={open} onClose={onClose} title="Record a supervision review">
+      <form className="space-y-4" onSubmit={async (e) => {
+        e.preventDefault(); setErr(null)
+        if (chats.some((c) => !c.chat_ref.trim())) return setErr('Every reviewed chat needs its Chat ID from the Support Chat Dashboard.')
+        const { data: rec, error } = await supabase.from('supervision_records').insert({ supervisor_shift_id: shiftId, assistant_id: assistant, notes: notes || null, issues: issues || null }).select().single()
+        if (error) return setErr(error.message)
+        const { error: e2 } = await supabase.from('chat_reviews').insert(chats.map((c) => ({ ...c, record_id: rec.id, comment: c.comment || null })))
+        if (e2) return setErr(e2.message)
+        onDone()
+      }}>
+        <Field label="Assistant"><select className="input" required value={assistant} onChange={(e) => setAssistant(e.target.value)}><option value="" />{assistants.map((id: string) => <option key={id} value={id}>{people[id]?.full_name}</option>)}</select></Field>
+        {chats.map((c, i) => (
+          <div key={i} className="rounded-lg border border-slate-200 p-3 space-y-3">
+            <div className="flex gap-2 items-end">
+              <Field label={`Chat ${i + 1} · Chat ID / link *`}><input className="input" value={c.chat_ref} onChange={(e) => upd(i, 'chat_ref', e.target.value)} /></Field>
+              <select className="input !w-32" value={c.resolved == null ? '' : String(c.resolved)} onChange={(e) => upd(i, 'resolved', e.target.value === '' ? null : e.target.value === 'true')}><option value="">Resolved?</option><option value="true">Resolved</option><option value="false">Not resolved</option></select>
+              {chats.length > 1 && <button type="button" className="text-slate-400 hover:text-rose-600 pb-2" onClick={() => setChats(chats.filter((_, j) => j !== i))}><Trash2 size={16} /></button>}
+            </div>
+            <div className="flex flex-wrap gap-4">
+              <Rating label="Scientific accuracy" value={c.accuracy} onChange={(v) => upd(i, 'accuracy', v)} />
+              <Rating label="Clarity" value={c.clarity} onChange={(v) => upd(i, 'clarity', v)} />
+              <Rating label="Tone" value={c.tone} onChange={(v) => upd(i, 'tone', v)} />
+            </div>
+            <input className="input" placeholder="Comment on this chat (optional)" value={c.comment} onChange={(e) => upd(i, 'comment', e.target.value)} />
+          </div>
+        ))}
+        <button type="button" className="btn-secondary" onClick={() => setChats([...chats, blank()])}><Plus size={14} /> Another chat</button>
+        <Field label="Feedback to the assistant"><textarea className="input" value={notes} onChange={(e) => setNotes(e.target.value)} /></Field>
+        <Field label="Issues detected (optional)"><input className="input" value={issues} onChange={(e) => setIssues(e.target.value)} /></Field>
+        <ErrorBox error={err} />
+        <button className="btn-primary w-full">Save review</button>
+      </form>
+    </Modal>
+  )
+}
+
+function SpotCheck({ spot, onDone }: { spot: any; onDone: () => void }) {
+  const [answer, setAnswer] = useState('')
+  const left = Math.round((new Date(spot.due_at).getTime() - Date.now()) / 60000)
+  return (
+    <div className="rounded-xl border-2 border-amber-300 bg-amber-50 p-4 mb-6">
+      <div className="font-semibold text-amber-800 flex items-center gap-2"><AlertTriangle size={18} /> Spot check from the manager · {left > 0 ? `${left} min left` : 'overdue'}</div>
+      <p className="text-sm my-2">{spot.question}</p>
+      <form className="flex gap-2" onSubmit={async (e) => { e.preventDefault(); await supabase.from('spot_checks').update({ response: answer, responded_at: new Date().toISOString() }).eq('id', spot.id); onDone() }}>
+        <input className="input" required value={answer} onChange={(e) => setAnswer(e.target.value)} placeholder="Your answer" />
+        <button className="btn-primary">Send</button>
+      </form>
+    </div>
+  )
+}
+
+function FinalReport({ ss, done, supervisedCount, chatsReviewed, notSupervised, onDone }: any) {
+  const [v, setV] = useState({ issues_detected: ss.issues_detected ?? '', actions_taken: ss.actions_taken ?? '', observations: ss.observations ?? '' })
+  const [err, setErr] = useState<string | null>(null)
+  return (
+    <Card title="Final shift report" className="lg:col-span-2" actions={done && <Badge tone="green">Submitted {fmtTime(ss.final_submitted_at)}</Badge>}>
+      <div className="text-sm text-slate-600 mb-3">Summary: <b>{supervisedCount}</b> assistants supervised · <b>{chatsReviewed}</b> chats reviewed.</div>
+      {notSupervised.length > 0 && !done && <div className="rounded-lg bg-amber-50 text-amber-800 text-sm px-3 py-2 mb-3">Not supervised yet: {notSupervised.join(', ')}</div>}
+      <form className="grid lg:grid-cols-3 gap-3" onSubmit={async (e) => {
+        e.preventDefault()
+        const { error } = await supabase.from('supervisor_shifts').update({ ...v, final_submitted_at: new Date().toISOString() }).eq('id', ss.id)
+        if (error) setErr(error.message); else onDone()
+      }}>
+        <Field label="Issues detected"><textarea className="input" disabled={done} value={v.issues_detected} onChange={(e) => setV({ ...v, issues_detected: e.target.value })} /></Field>
+        <Field label="Actions taken"><textarea className="input" disabled={done} value={v.actions_taken} onChange={(e) => setV({ ...v, actions_taken: e.target.value })} /></Field>
+        <Field label="General observations"><textarea className="input" disabled={done} value={v.observations} onChange={(e) => setV({ ...v, observations: e.target.value })} /></Field>
+        <ErrorBox error={err} />
+        {!done && <div className="lg:col-span-3 flex justify-end"><button className="btn-primary">Submit final report & end shift</button></div>}
+      </form>
+    </Card>
+  )
+}

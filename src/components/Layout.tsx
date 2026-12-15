@@ -1,0 +1,104 @@
+import { useEffect, useState } from 'react'
+import { NavLink, Outlet, useNavigate } from 'react-router-dom'
+import {
+  LayoutDashboard, CalendarDays, ClipboardList, AlertTriangle, Users, BarChart3, ShieldCheck, BookOpen,
+  Bell, LogOut, Menu, FileText, Inbox, Settings, Star, Clock, History,
+} from 'lucide-react'
+import { useAuth } from '../lib/auth'
+import { supabase } from '../lib/supabase'
+
+type Item = { to: string; label: string; icon: any }
+const NAV: Record<string, Item[]> = {
+  assistant: [
+    { to: '/', label: 'Today', icon: LayoutDashboard },
+    { to: '/my-schedule', label: 'My Schedule', icon: CalendarDays },
+    { to: '/my-reports', label: 'My Reports', icon: ClipboardList },
+    { to: '/feedback', label: 'Feedback & Evaluations', icon: Star },
+    { to: '/incidents', label: 'Report a Problem', icon: AlertTriangle },
+  ],
+  supervisor: [
+    { to: '/', label: 'My Shift', icon: Clock },
+    { to: '/team-schedule', label: 'Team Schedule', icon: CalendarDays },
+    { to: '/discussions', label: 'Lesson Discussions', icon: BookOpen },
+    { to: '/evaluations', label: 'Monthly Evaluations', icon: Star },
+    { to: '/incidents', label: 'Incidents', icon: AlertTriangle },
+    { to: '/analytics', label: 'Productivity', icon: BarChart3 },
+  ],
+  manager: [
+    { to: '/', label: 'Dashboard', icon: LayoutDashboard },
+    { to: '/team-schedule', label: 'Team Schedule', icon: CalendarDays },
+    { to: '/supervisors', label: 'Supervision', icon: ShieldCheck },
+    { to: '/analytics', label: 'Productivity', icon: BarChart3 },
+    { to: '/incidents', label: 'Incidents', icon: AlertTriangle },
+    { to: '/requests', label: 'Requests', icon: Inbox },
+    { to: '/lessons', label: 'Lessons & Discussions', icon: BookOpen },
+    { to: '/evaluations', label: 'Monthly Evaluations', icon: Star },
+    { to: '/monthly-report', label: 'Monthly Report', icon: FileText },
+    { to: '/team', label: 'Team', icon: Users },
+    { to: '/audit', label: 'Audit Log', icon: History },
+    { to: '/settings', label: 'Settings', icon: Settings },
+  ],
+}
+
+export default function Layout() {
+  const { profile } = useAuth()
+  const nav = useNavigate()
+  const [open, setOpen] = useState(false)
+  const [unread, setUnread] = useState(0)
+
+  useEffect(() => {
+    if (!profile) return
+    const load = () => supabase.from('notifications').select('id', { count: 'exact', head: true }).is('read_at', null).eq('user_id', profile.id)
+      .then(({ count }) => setUnread(count ?? 0))
+    load()
+    const t = setInterval(load, 60000)
+    return () => clearInterval(t)
+  }, [profile])
+
+  if (!profile) return null
+  const items = NAV[profile.role]
+
+  return (
+    <div className="min-h-screen lg:flex">
+      <aside className={`print:hidden fixed inset-y-0 left-0 z-40 w-64 bg-white border-r border-slate-200 transform transition lg:translate-x-0 lg:static ${open ? 'translate-x-0' : '-translate-x-full'}`}>
+        <div className="flex items-center gap-2 px-5 h-16 border-b border-slate-100">
+          <img src={import.meta.env.BASE_URL + "favicon.svg"} className="h-8 w-8" />
+          <div>
+            <div className="font-bold text-slate-900 leading-tight">Ask Nova</div>
+            <div className="text-xs text-slate-400">Team Tracker</div>
+          </div>
+        </div>
+        <nav className="p-3 space-y-0.5 overflow-y-auto h-[calc(100vh-8rem)]">
+          {items.map((i) => (
+            <NavLink key={i.to} to={i.to} end={i.to === '/'} onClick={() => setOpen(false)}
+              className={({ isActive }) => `flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium ${isActive ? 'bg-brand-50 text-brand-700' : 'text-slate-600 hover:bg-slate-50'}`}>
+              <i.icon size={18} /> {i.label}
+            </NavLink>
+          ))}
+        </nav>
+        <div className="absolute bottom-0 inset-x-0 p-3 border-t border-slate-100">
+          <div className="px-3 text-sm font-medium truncate">{profile.full_name}</div>
+          <div className="px-3 text-xs text-slate-400 capitalize mb-2">{profile.role}</div>
+          <button className="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-sm text-slate-600 hover:bg-slate-50"
+            onClick={async () => { await supabase.auth.signOut(); nav('/login') }}>
+            <LogOut size={18} /> Sign out
+          </button>
+        </div>
+      </aside>
+      {open && <div className="fixed inset-0 z-30 bg-slate-900/30 lg:hidden" onClick={() => setOpen(false)} />}
+      <div className="flex-1 min-w-0">
+        <header className="print:hidden sticky top-0 z-20 h-16 bg-white/80 backdrop-blur border-b border-slate-200 flex items-center justify-between px-4 lg:px-8">
+          <button className="lg:hidden text-slate-600" onClick={() => setOpen(true)}><Menu /></button>
+          <div className="text-sm text-slate-500 hidden sm:block">
+            {new Date().toLocaleDateString('en-GB', { timeZone: 'Africa/Cairo', weekday: 'long', day: 'numeric', month: 'long' })} · Cairo time
+          </div>
+          <NavLink to="/notifications" className="relative text-slate-600 hover:text-brand-700">
+            <Bell />
+            {unread > 0 && <span className="absolute -top-1.5 -right-2 bg-rose-600 text-white text-[10px] font-bold rounded-full px-1.5">{unread}</span>}
+          </NavLink>
+        </header>
+        <main className="p-4 lg:p-8 max-w-7xl"><Outlet /></main>
+      </div>
+    </div>
+  )
+}

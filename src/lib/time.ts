@@ -1,0 +1,68 @@
+// All business logic uses Egypt time (Africa/Cairo).
+export const TZ = 'Africa/Cairo'
+
+export function cairoParts(d = new Date()) {
+  const f = new Intl.DateTimeFormat('en-CA', {
+    timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit',
+    hour: '2-digit', minute: '2-digit', hourCycle: 'h23', weekday: 'short',
+  })
+  const p = Object.fromEntries(f.formatToParts(d).map((x) => [x.type, x.value]))
+  return { date: `${p.year}-${p.month}-${p.day}`, hour: Number(p.hour), minute: Number(p.minute), weekday: p.weekday }
+}
+
+export const todayCairo = () => cairoParts().date
+
+export function addDays(date: string, n: number) {
+  const d = new Date(date + 'T12:00:00Z')
+  d.setUTCDate(d.getUTCDate() + n)
+  return d.toISOString().slice(0, 10)
+}
+
+/** The shift that is running (or just ended) now. Night shift belongs to the date it started. */
+export function currentShift(d = new Date()): { work_date: string; shift: 'morning' | 'night' } {
+  const { date, hour } = cairoParts(d)
+  if (hour < 6) return { work_date: addDays(date, -1), shift: 'night' }
+  if (hour >= 19) return { work_date: date, shift: 'night' }
+  return { work_date: date, shift: 'morning' }
+}
+
+/** Is a shift actually in progress right now (inside its working hours)? */
+export function shiftLive(d = new Date()): 'morning' | 'night' | null {
+  const { hour } = cairoParts(d)
+  if (hour >= 9 && hour < 18) return 'morning'
+  if (hour >= 20 || hour < 3) return 'night'
+  return null
+}
+
+// Week runs Saturday -> Friday
+export const WEEK_DAYS = ['Saturday', 'Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday']
+
+export function weekStart(date: string) {
+  const d = new Date(date + 'T12:00:00Z')
+  const dow = d.getUTCDay() // 0 Sun..6 Sat
+  const back = (dow + 1) % 7 // days since Saturday
+  return addDays(date, -back)
+}
+
+export const weekDates = (start: string) => Array.from({ length: 7 }, (_, i) => addDays(start, i))
+
+export function monthStart(date: string) { return date.slice(0, 8) + '01' }
+export function monthEnd(date: string) {
+  const d = new Date(monthStart(date) + 'T12:00:00Z')
+  d.setUTCMonth(d.getUTCMonth() + 1); d.setUTCDate(0)
+  return d.toISOString().slice(0, 10)
+}
+
+export function fmtTime(ts?: string | null) {
+  if (!ts) return '—'
+  return new Date(ts).toLocaleTimeString('en-GB', { timeZone: TZ, hour: '2-digit', minute: '2-digit' })
+}
+export function fmtDateTime(ts?: string | null) {
+  if (!ts) return '—'
+  return new Date(ts).toLocaleString('en-GB', { timeZone: TZ, day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })
+}
+export function fmtDate(date?: string | null) {
+  if (!date) return '—'
+  return new Date(date + 'T12:00:00Z').toLocaleDateString('en-GB', { weekday: 'short', day: '2-digit', month: 'short' })
+}
+export const minutesSince = (ts: string) => Math.round((Date.now() - new Date(ts).getTime()) / 60000)

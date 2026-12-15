@@ -1,0 +1,129 @@
+import { useState } from 'react'
+import { supabase } from '../../lib/supabase'
+import { useAuth } from '../../lib/auth'
+import { useLoad } from '../../lib/hooks'
+import { Badge, Card, ErrorBox, Field, Loading, Modal, PageHeader, Success, shiftBadge } from '../../lib/ui'
+import { WEEK_DAYS, addDays, fmtDate, todayCairo, weekDates, weekStart } from '../../lib/time'
+
+const OPTIONS = [
+  { v: 'off', label: 'Off' },
+  { v: 'morning', label: 'Morning' },
+  { v: 'night', label: 'Night' },
+  { v: 'both', label: 'Morning + Night' },
+]
+
+export default function MySchedule() {
+  const { profile } = useAuth()
+  const me = profile!
+  const [start, setStart] = useState(addDays(weekStart(todayCairo()), 7))
+  const dates = weekDates(start)
+  const [msg, setMsg] = useState<string | null>(null)
+  const [err, setErr] = useState<string | null>(null)
+  const [draft, setDraft] = useState<Record<string, string>>({})
+  const [req, setReq] = useState<{ date: string; from: string } | null>(null)
+
+  const { data, loading, reload } = useLoad(async () => {
+    const [e, r, s] = await Promise.all([
+      supabase.from('schedule_entries').select('*').eq('user_id', me.id).gte('work_date', dates[0]).lte('work_date', dates[6]),
+      supabase.from('schedule_change_requests').select('*').eq('user_id', me.id).order('created_at', { ascending: false }).limit(10),
+      supabase.from('app_settings').select('*').single(),
+    ])
+    const map: Record<string, string> = {}
+    for (const d of dates) {
+      const rows = (e.data ?? []).filter((x: any) => x.work_date === d)
+      const shifts = rows.map((x: any) => x.shift)
+      map[d] = shifts.includes('morning') && shifts.includes('night') ? 'both' : shifts[0] ?? ''
+    }
+    setDraft(map)
+    return { entries: e.data ?? [], requests: r.data ?? [], settings: s.data }
+  }, [start])
+
+  if (loading || !data) return <Loading />
+  const locked = data.entries.some((x: any) => x.approved)
+  const isCurrentOrPast = start <= weekStart(todayCairo())
+  const editable = !locked && !isCurrentOrPast
+  const startTime = (sh: string) => sh === 'night' ? '20:00' : me.category === 'on_ground' ? '10:00' : '09:00'
+
+  async function save() {
+    setErr(null); setMsg(null)
+    const del = await supabase.from('schedule_entries').delete().eq('user_id', me.id).eq('approved', false).gte('work_date', dates[0]).lte('work_date', dates[6])
+    if (del.error) return setErr(del.error.message)
+    const rows: any[] = []
+    for (const d of dates) {
+      const v = draft[d]
+      if (!v) continue
+      const shifts = v === 'both' ? ['morning', 'night'] : [v]
+      for (const sh of shifts) rows.push({ user_id: me.id, work_date: d, shift: sh, start_time: sh === 'off' ? null : startTime(sh), end_time: sh === 'night' ? '03:00' : sh === 'morning' ? '18:00' : null })
+    }
+    const { error } = await supabase.from('schedule_entries').insert(rows)
+    if (error) setErr(error.message); else { setMsg('Schedule saved. The manager will review it.'); reload() }
+  }
+
+  const deadlineDay = WEEK_DAYS[(Number(data.settings?.schedule_deadline_dow ?? 4) + 1) % 7]
+
+  return (
+    <>
+      <PageHeader title="My Weekly Schedule" subtitle={`Choose your shifts for next week before ${deadlineDay} ${String(data.settings?.schedule_deadline_time ?? '').slice(0, 5)}.`}
+        actions={<>
+          <button className="btn-secondary" onClick={() => setStart(addDays(start, -7))}>← Prev</button>
+          <button className="btn-secondary" onClick={() => setStart(addDays(weekStart(todayCairo()), 7))}>Next week</button>
+          <button className="btn-secondary" onClick={() => setStart(addDays(start, 7))}>Next →</button>
+        </>} />
+      <ErrorBox error={err} />{msg && <Success>{msg}</Success>}
+      <Card title={`Week of ${fmtDate(dates[0])}`} actions={locked ? <Badge tone="green">Approved</Badge> : data.entries.length ? <Badge tone="amber">Waiting for approval</Badge> : <Badge>Not submitted</Badge>}>
+        <div className="grid sm:grid-cols-7 gap-3">
+          {dates.map((d, i) => {
+            const entries = data.entries.filter((x: any) => x.work_date === d)
+            return (
+              <div key={d} className="rounded-lg border border-slate-200 p-3">
+                <div className="font-semibold text-sm">{WEEK_DAYS[i]}</div>
+                <div className="text-xs text-slate-400 mb-2">{fmtDate(d)}</div>
+                {editable ? (
+                  <select className="input !px-2" value={draft[d] ?? ''} onChange={(e) => setDraft({ ...draft, [d]: e.target.value })}>
+                    <option value="">—</option>
+                    {OPTIONS.map((o) => <option key={o.v} value={o.v}>{o.label}</option>)}
+                  </select>
+                ) : (
+                  <div className="space-y-1">
+                    {entries.length ? entries.map((x: any) => <div key={x.id}>{shiftBadge(x.shift)} {x.start_time && <span className="text-xs text-slate-400">{x.start_time.slice(0, 5)}</span>}</div>) : <span className="text-slate-300">—</span>}
+                    {entries[0] && <button className="text-xs text-brand-700 underline" onClick={() => setReq({ date: d, from: entries[0].shift })}>Request change</button>}
+                  </div>
+                )}
+              </div>
+            )
+          })}
+        </div>
+        {editable && <div className="mt-4 flex justify-end"><button className="btn-primary" onClick={save}>Save schedule</button></div>}
+      </Card>
+
+      <Card title="My change requests" className="mt-6">
+        {!data.requests.length ? <p className="text-sm text-slate-400">None.</p> : (
+          <table className="tbl"><thead><tr><th>Date</th><th>From</th><th>To</th><th>Reason</th><th>Status</th></tr></thead>
+            <tbody>{data.requests.map((r: any) => <tr key={r.id}><td>{fmtDate(r.work_date)}</td><td>{shiftBadge(r.from_shift)}</td><td>{shiftBadge(r.to_shift)}</td><td>{r.reason}</td>
+              <td><Badge tone={r.status === 'approved' ? 'green' : r.status === 'rejected' ? 'red' : 'amber'}>{r.status}</Badge></td></tr>)}</tbody></table>
+        )}
+      </Card>
+      <ChangeRequest req={req} onClose={() => setReq(null)} onDone={() => { setReq(null); reload(); setMsg('Request sent to the manager.') }} userId={me.id} />
+    </>
+  )
+}
+
+function ChangeRequest({ req, onClose, onDone, userId }: { req: { date: string; from: string } | null; onClose: () => void; onDone: () => void; userId: string }) {
+  const [to, setTo] = useState('off')
+  const [reason, setReason] = useState('')
+  const [err, setErr] = useState<string | null>(null)
+  return (
+    <Modal open={!!req} onClose={onClose} title={`Change request · ${req ? fmtDate(req.date) : ''}`}>
+      <form className="space-y-3" onSubmit={async (e) => {
+        e.preventDefault()
+        const { error } = await supabase.from('schedule_change_requests').insert({ user_id: userId, work_date: req!.date, from_shift: req!.from, to_shift: to, reason })
+        if (error) setErr(error.message); else onDone()
+      }}>
+        <Field label="Change to"><select className="input" value={to} onChange={(e) => setTo(e.target.value)}><option value="off">Off</option><option value="morning">Morning</option><option value="night">Night</option></select></Field>
+        <Field label="Reason"><textarea className="input" required value={reason} onChange={(e) => setReason(e.target.value)} /></Field>
+        <ErrorBox error={err} />
+        <button className="btn-primary">Send request</button>
+      </form>
+    </Modal>
+  )
+}
