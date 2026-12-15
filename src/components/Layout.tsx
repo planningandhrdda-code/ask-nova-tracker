@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { NavLink, Outlet, useNavigate } from 'react-router-dom'
 import {
   LayoutDashboard, CalendarDays, ClipboardList, AlertTriangle, Users, BarChart3, ShieldCheck, BookOpen,
-  Bell, LogOut, Menu, FileText, Inbox, Settings, Star, Clock, History,
+  Bell, LogOut, Menu, FileText, Inbox, Settings, Star, Clock, History, LifeBuoy, KeyRound, UserCog,
 } from 'lucide-react'
 import { useAuth } from '../lib/auth'
 import { supabase } from '../lib/supabase'
@@ -15,6 +15,8 @@ const NAV: Record<string, Item[]> = {
     { to: '/my-reports', label: 'My Reports', icon: ClipboardList },
     { to: '/feedback', label: 'Feedback & Evaluations', icon: Star },
     { to: '/incidents', label: 'Report a Problem', icon: AlertTriangle },
+    { to: '/help', label: 'Manager Help', icon: LifeBuoy },
+    { to: '/account', label: 'My Account', icon: UserCog },
   ],
   supervisor: [
     { to: '/', label: 'My Shift', icon: Clock },
@@ -23,6 +25,8 @@ const NAV: Record<string, Item[]> = {
     { to: '/evaluations', label: 'Monthly Evaluations', icon: Star },
     { to: '/incidents', label: 'Incidents', icon: AlertTriangle },
     { to: '/analytics', label: 'Productivity', icon: BarChart3 },
+    { to: '/help', label: 'Manager Help', icon: LifeBuoy },
+    { to: '/account', label: 'My Account', icon: UserCog },
   ],
   manager: [
     { to: '/', label: 'Dashboard', icon: LayoutDashboard },
@@ -30,13 +34,16 @@ const NAV: Record<string, Item[]> = {
     { to: '/supervisors', label: 'Supervision', icon: ShieldCheck },
     { to: '/analytics', label: 'Productivity', icon: BarChart3 },
     { to: '/incidents', label: 'Incidents', icon: AlertTriangle },
-    { to: '/requests', label: 'Requests', icon: Inbox },
+    { to: '/help-requests', label: 'Assistants Requests', icon: LifeBuoy },
+    { to: '/requests', label: 'Schedule & Corrections', icon: Inbox },
     { to: '/lessons', label: 'Lessons & Discussions', icon: BookOpen },
     { to: '/evaluations', label: 'Monthly Evaluations', icon: Star },
     { to: '/monthly-report', label: 'Monthly Report', icon: FileText },
     { to: '/team', label: 'Team', icon: Users },
+    { to: '/accounts', label: 'Assistants Accounts', icon: KeyRound },
     { to: '/audit', label: 'Audit Log', icon: History },
     { to: '/settings', label: 'Settings', icon: Settings },
+    { to: '/account', label: 'My Account', icon: UserCog },
   ],
 }
 
@@ -98,6 +105,11 @@ export default function Layout() {
           </NavLink>
         </header>
         <main className="p-4 lg:p-8 max-w-7xl"><Outlet /></main>
+        {profile.role !== 'manager' && (
+          <NavLink to="/help" className="print:hidden fixed bottom-5 right-5 z-30 flex items-center gap-2 rounded-full bg-brand-600 px-4 py-3 text-sm font-semibold text-white shadow-lg hover:bg-brand-700">
+            <LifeBuoy size={18} /> Manager help
+          </NavLink>
+        )}
       </div>
     </div>
   )

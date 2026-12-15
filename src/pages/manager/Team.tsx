@@ -2,17 +2,8 @@ import { useState } from 'react'
 import { Plus } from 'lucide-react'
 import { supabase, type Profile } from '../../lib/supabase'
 import { byId, useTeam } from '../../lib/hooks'
+import { adminCall } from '../../lib/admin'
 import { Badge, Card, ErrorBox, Field, Loading, Modal, PageHeader, Success, categoryLabel } from '../../lib/ui'
-
-async function adminCall(body: any) {
-  const { data, error } = await supabase.functions.invoke('admin-users', { body })
-  if (error) {
-    let msg = error.message
-    try { msg = (await (error as any).context.json()).error ?? msg } catch { /* keep */ }
-    throw new Error(msg)
-  }
-  return data
-}
 
 export default function Team() {
   const team = useTeam()

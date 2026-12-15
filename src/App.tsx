@@ -20,6 +20,10 @@ import Requests from './pages/manager/Requests'
 import MonthlyReport from './pages/manager/MonthlyReport'
 import Audit from './pages/manager/Audit'
 import Settings from './pages/manager/Settings'
+import Account from './pages/shared/Account'
+import Help from './pages/shared/Help'
+import Accounts from './pages/manager/Accounts'
+import HelpRequests from './pages/manager/HelpRequests'
 
 function Protected() {
   const { session, profile, loading } = useAuth()
@@ -48,6 +52,8 @@ function RoleRoutes() {
         <Route index element={<Home />} />
         <Route path="notifications" element={<Notifications />} />
         <Route path="incidents" element={<Incidents />} />
+        <Route path="account" element={<Account />} />
+        {r !== 'manager' && <Route path="help" element={<Help />} />}
         {r === 'assistant' && <>
           <Route path="my-schedule" element={<MySchedule />} />
           <Route path="my-reports" element={<MyReports />} />
@@ -67,6 +73,8 @@ function RoleRoutes() {
           <Route path="monthly-report" element={<MonthlyReport />} />
           <Route path="audit" element={<Audit />} />
           <Route path="settings" element={<Settings />} />
+          <Route path="accounts" element={<Accounts />} />
+          <Route path="help-requests" element={<HelpRequests />} />
         </>}
         <Route path="*" element={<Navigate to="/" replace />} />
       </Route>
