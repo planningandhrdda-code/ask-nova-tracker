@@ -67,15 +67,15 @@ export default function Layout() {
 
   return (
     <div className="min-h-screen lg:flex">
-      <aside className={`print:hidden fixed inset-y-0 left-0 z-40 w-64 bg-white border-r border-slate-200 transform transition lg:translate-x-0 lg:static ${open ? 'translate-x-0' : '-translate-x-full'}`}>
-        <div className="flex items-center gap-2 px-5 h-16 border-b border-slate-100">
+      <aside className={`print:hidden fixed inset-y-0 left-0 z-40 w-64 flex flex-col bg-white border-r border-slate-200 transform transition lg:translate-x-0 lg:sticky lg:top-0 lg:h-screen lg:shrink-0 ${open ? 'translate-x-0' : '-translate-x-full'}`}>
+        <div className="flex shrink-0 items-center gap-2 px-5 h-16 border-b border-slate-100">
           <img src={import.meta.env.BASE_URL + "favicon.svg"} className="h-8 w-8" />
           <div>
             <div className="font-bold text-slate-900 leading-tight">Ask Nova</div>
             <div className="text-xs text-slate-400">Team Tracker</div>
           </div>
         </div>
-        <nav className="p-3 space-y-0.5 overflow-y-auto h-[calc(100vh-8rem)]">
+        <nav className="flex-1 min-h-0 p-3 space-y-0.5 overflow-y-auto">
           {items.map((i) => (
             <NavLink key={i.to} to={i.to} end={i.to === '/'} onClick={() => setOpen(false)}
               className={({ isActive }) => `flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium ${isActive ? 'bg-brand-50 text-brand-700' : 'text-slate-600 hover:bg-slate-50'}`}>
@@ -83,7 +83,7 @@ export default function Layout() {
             </NavLink>
           ))}
         </nav>
-        <div className="absolute bottom-0 inset-x-0 p-3 border-t border-slate-100">
+        <div className="shrink-0 p-3 border-t border-slate-100 bg-white">
           <div className="px-3 text-sm font-medium truncate">{profile.full_name}</div>
           <div className="px-3 text-xs text-slate-400 capitalize mb-2">{profile.role}</div>
           <button className="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-sm text-slate-600 hover:bg-slate-50"
