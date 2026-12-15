@@ -66,3 +66,14 @@ export function fmtDate(date?: string | null) {
   return new Date(date + 'T12:00:00Z').toLocaleDateString('en-GB', { weekday: 'short', day: '2-digit', month: 'short' })
 }
 export const minutesSince = (ts: string) => Math.round((Date.now() - new Date(ts).getTime()) / 60000)
+
+// Night shift ends at 1 AM or 3 AM. Rule: at least one night out of every three must end at 3 AM
+// (1 night -> 3 AM; 2 or 3 nights -> at least 1 at 3 AM; 4-6 nights -> at least 2 ...).
+export const nightEndLabel = (end?: string | null) => (end?.startsWith('01') ? '1 AM' : '3 AM')
+export function nightRule(ends: (string | null | undefined)[]): string | null {
+  const n = ends.length
+  if (!n) return null
+  const late = ends.filter((e) => !e?.startsWith('01')).length
+  const need = Math.ceil(n / 3)
+  return late >= need ? null : `You have ${n} night shift${n > 1 ? 's' : ''}: at least ${need} must end at 3 AM (one in every three nights).`
+}

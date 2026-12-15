@@ -3,7 +3,7 @@ import { supabase } from '../../lib/supabase'
 import { useAuth } from '../../lib/auth'
 import { useLoad } from '../../lib/hooks'
 import { Badge, Card, ErrorBox, Field, Loading, Modal, PageHeader, Success, shiftBadge } from '../../lib/ui'
-import { WEEK_DAYS, addDays, fmtDate, todayCairo, weekDates, weekStart } from '../../lib/time'
+import { WEEK_DAYS, addDays, fmtDate, nightEndLabel, nightRule, todayCairo, weekDates, weekStart } from '../../lib/time'
 
 const OPTIONS = [
   { v: 'off', label: 'Off' },
@@ -20,6 +20,7 @@ export default function MySchedule() {
   const [msg, setMsg] = useState<string | null>(null)
   const [err, setErr] = useState<string | null>(null)
   const [draft, setDraft] = useState<Record<string, string>>({})
+  const [ends, setEnds] = useState<Record<string, string>>({})
   const [req, setReq] = useState<{ date: string; from: string } | null>(null)
 
   const { data, loading, reload } = useLoad(async () => {
@@ -29,12 +30,14 @@ export default function MySchedule() {
       supabase.from('app_settings').select('*').single(),
     ])
     const map: Record<string, string> = {}
+    const endMap: Record<string, string> = {}
     for (const d of dates) {
       const rows = (e.data ?? []).filter((x: any) => x.work_date === d)
       const shifts = rows.map((x: any) => x.shift)
       map[d] = shifts.includes('morning') && shifts.includes('night') ? 'both' : shifts[0] ?? ''
+      endMap[d] = rows.find((x: any) => x.shift === 'night')?.end_time?.slice(0, 5) ?? '03:00'
     }
-    setDraft(map)
+    setDraft(map); setEnds(endMap)
     return { entries: e.data ?? [], requests: r.data ?? [], settings: s.data }
   }, [start])
 
@@ -46,6 +49,8 @@ export default function MySchedule() {
 
   async function save() {
     setErr(null); setMsg(null)
+    const ruleErr = nightRule(dates.filter((d) => draft[d] === 'night' || draft[d] === 'both').map((d) => ends[d]))
+    if (ruleErr) return setErr(ruleErr)
     const del = await supabase.from('schedule_entries').delete().eq('user_id', me.id).eq('approved', false).gte('work_date', dates[0]).lte('work_date', dates[6])
     if (del.error) return setErr(del.error.message)
     const rows: any[] = []
@@ -53,7 +58,7 @@ export default function MySchedule() {
       const v = draft[d]
       if (!v) continue
       const shifts = v === 'both' ? ['morning', 'night'] : [v]
-      for (const sh of shifts) rows.push({ user_id: me.id, work_date: d, shift: sh, start_time: sh === 'off' ? null : startTime(sh), end_time: sh === 'night' ? '03:00' : sh === 'morning' ? '18:00' : null })
+      for (const sh of shifts) rows.push({ user_id: me.id, work_date: d, shift: sh, start_time: sh === 'off' ? null : startTime(sh), end_time: sh === 'night' ? (ends[d] ?? '03:00') : sh === 'morning' ? '18:00' : null })
     }
     const { error } = await supabase.from('schedule_entries').insert(rows)
     if (error) setErr(error.message); else { setMsg('Schedule saved. The manager will review it.'); reload() }
@@ -78,14 +83,19 @@ export default function MySchedule() {
               <div key={d} className="rounded-lg border border-slate-200 p-3">
                 <div className="font-semibold text-sm">{WEEK_DAYS[i]}</div>
                 <div className="text-xs text-slate-400 mb-2">{fmtDate(d)}</div>
-                {editable ? (
+                {editable ? (<>
                   <select className="input !px-2" value={draft[d] ?? ''} onChange={(e) => setDraft({ ...draft, [d]: e.target.value })}>
                     <option value="">—</option>
                     {OPTIONS.map((o) => <option key={o.v} value={o.v}>{o.label}</option>)}
                   </select>
-                ) : (
+                  {(draft[d] === 'night' || draft[d] === 'both') && (
+                    <select className="input !px-2 mt-2 text-xs" value={ends[d] ?? '03:00'} onChange={(e) => setEnds({ ...ends, [d]: e.target.value })}>
+                      <option value="03:00">Until 3 AM</option><option value="01:00">Until 1 AM</option>
+                    </select>
+                  )}
+                </>) : (
                   <div className="space-y-1">
-                    {entries.length ? entries.map((x: any) => <div key={x.id} className="flex items-center gap-1 flex-wrap">{shiftBadge(x.shift)} {x.start_time && <span className="text-xs text-slate-400">{x.start_time.slice(0, 5)}</span>}
+                    {entries.length ? entries.map((x: any) => <div key={x.id} className="flex items-center gap-1 flex-wrap">{shiftBadge(x.shift)} {x.start_time && <span className="text-xs text-slate-400">{x.start_time.slice(0, 5)}{x.shift === 'night' && ` → ${nightEndLabel(x.end_time)}`}</span>}
                       {d >= todayCairo() && <button title="Delete this shift (entered by mistake)" className="text-xs text-rose-600 hover:underline" onClick={async () => {
                         if (!window.confirm(`Delete your ${x.shift} shift on ${fmtDate(d)}?`)) return
                         setErr(null); setMsg(null)
@@ -99,7 +109,9 @@ export default function MySchedule() {
             )
           })}
         </div>
-        {editable && <div className="mt-4 flex justify-end"><button className="btn-primary" onClick={save}>Save schedule</button></div>}
+        {editable && <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
+          <p className="text-xs text-slate-500">Night shifts: choose to finish at 1 AM or 3 AM. At least one night in every three must end at 3 AM.</p>
+          <button className="btn-primary" onClick={save}>Save schedule</button></div>}
       </Card>
 
       <Card title="My change requests" className="mt-6">

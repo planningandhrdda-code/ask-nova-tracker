@@ -3,7 +3,7 @@ import { supabase } from '../../lib/supabase'
 import { useAuth } from '../../lib/auth'
 import { byId, useLoad, useTeam } from '../../lib/hooks'
 import { Badge, Card, Loading, PageHeader, Success, categoryLabel } from '../../lib/ui'
-import { WEEK_DAYS, addDays, fmtDate, todayCairo, weekDates, weekStart } from '../../lib/time'
+import { WEEK_DAYS, addDays, fmtDate, todayCairo, weekDates, weekStart, nightEndLabel, nightRule } from '../../lib/time'
 import { exportExcel } from '../../lib/export'
 
 const cellStyle: Record<string, string> = { morning: 'bg-amber-100 text-amber-800', night: 'bg-sky-100 text-sky-800', off: 'bg-slate-100 text-slate-500' }
@@ -38,12 +38,14 @@ export default function TeamSchedule() {
   const pending = data.entries.filter((x: any) => !x.approved)
   const missing = assistants.filter((p) => !data.entries.some((x: any) => x.user_id === p.id))
 
-  async function setCell(uid: string, d: string, value: string) {
+  async function setCell(uid: string, d: string, raw: string) {
     await supabase.from('schedule_entries').delete().eq('user_id', uid).eq('work_date', d)
+    const nightEnd = raw.endsWith('1') ? '01:00' : '03:00'
+    const value = raw.replace(/1$/, '')
     const sh = value === 'both' ? ['morning', 'night'] : value ? [value] : []
     const cat = people[uid]?.category
     if (sh.length) await supabase.from('schedule_entries').insert(sh.map((s) => ({ user_id: uid, work_date: d, shift: s, approved: true, approved_by: profile!.id,
-      start_time: s === 'night' ? '20:00' : s === 'morning' ? (cat === 'on_ground' ? '10:00' : '09:00') : null, end_time: s === 'night' ? '03:00' : s === 'morning' ? '18:00' : null })))
+      start_time: s === 'night' ? '20:00' : s === 'morning' ? (cat === 'on_ground' ? '10:00' : '09:00') : null, end_time: s === 'night' ? nightEnd : s === 'morning' ? '18:00' : null })))
     reload()
   }
   async function approveAll() {
@@ -84,16 +86,18 @@ export default function TeamSchedule() {
           </thead>
           <tbody>{visible.map((p) => (
             <tr key={p.id}>
-              <td className="whitespace-nowrap"><div className="font-medium">{p.full_name}</div><div className="text-xs text-slate-400">{categoryLabel(p.category)} · {people[p.discussion_supervisor_id ?? '']?.full_name ?? 'no group'}</div></td>
+              <td className="whitespace-nowrap"><div className="font-medium">{p.full_name}</div><div className="text-xs text-slate-400">{categoryLabel(p.category)} · {people[p.discussion_supervisor_id ?? '']?.full_name ?? 'no group'}</div>
+                {nightRule(dates.flatMap((d) => cell(p.id, d).filter((x: any) => x.shift === 'night').map((x: any) => x.end_time))) && <Badge tone="red">Too many 1 AM nights</Badge>}</td>
               {shownDates.map((d) => {
                 const xs = cell(p.id, d)
-                const v = xs.length === 2 ? 'both' : xs[0]?.shift ?? ''
+                const nightEnd = xs.find((x: any) => x.shift === 'night')?.end_time?.startsWith('01') ? '1' : ''
+                const v = (xs.length === 2 ? 'both' : xs[0]?.shift ?? '') + (xs.some((x: any) => x.shift === 'night') ? nightEnd : '')
                 return <td key={d} className="text-center">
                   {isManager ? (
                     <select className={`rounded-md text-xs px-1 py-1 border-0 ${xs[0] ? cellStyle[xs[0].shift] : 'bg-white text-slate-300'} ${xs.some((x: any) => !x.approved) ? 'ring-2 ring-amber-400' : ''}`} value={v} onChange={(e) => setCell(p.id, d, e.target.value)}>
-                      <option value="">—</option><option value="morning">Morning</option><option value="night">Night</option><option value="both">Both</option><option value="off">Off</option>
+                      <option value="">—</option><option value="morning">Morning</option><option value="night">Night → 3</option><option value="night1">Night → 1</option><option value="both">M + N → 3</option><option value="both1">M + N → 1</option><option value="off">Off</option>
                     </select>
-                  ) : xs.length ? xs.map((x: any) => <div key={x.id}><span className={`rounded px-1.5 py-0.5 text-xs ${cellStyle[x.shift]}`}>{x.shift}{x.start_time && x.shift !== 'off' ? ` ${x.start_time.slice(0, 5)}` : ''}</span></div>) : <span className="text-slate-300">—</span>}
+                  ) : xs.length ? xs.map((x: any) => <div key={x.id}><span className={`rounded px-1.5 py-0.5 text-xs ${cellStyle[x.shift]}`}>{x.shift}{x.start_time && x.shift !== 'off' ? ` ${x.start_time.slice(0, 5)}` : ''}{x.shift === 'night' ? `→${nightEndLabel(x.end_time)}` : ''}</span></div>) : <span className="text-slate-300">—</span>}
                 </td>
               })}
             </tr>
