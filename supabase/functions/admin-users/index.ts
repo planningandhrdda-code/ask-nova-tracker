@@ -1,6 +1,7 @@
 // Account administration.
 //  - create / reset_password: Academic Manager only.
 //  - change_own_password: any signed-in user (must confirm the current password).
+//  - my_link / new_link: any signed-in user gets (or replaces) their personal sign-in link token.
 // Every password set here is also saved in account_passwords (readable by the manager only).
 import { createClient } from 'npm:@supabase/supabase-js@2'
 
@@ -36,6 +37,18 @@ Deno.serve(async (req) => {
       if (error) return json({ error: error.message }, 400)
       await savePw(u.user.id, body.new_password)
       return json({ ok: true })
+    }
+
+    if (body.action === 'my_link' || body.action === 'new_link') {
+      const fresh = () => { const b = new Uint8Array(32); crypto.getRandomValues(b); return btoa(String.fromCharCode(...b)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '') }
+      if (body.action === 'my_link') {
+        const { data } = await admin.from('personal_links').select('token, created_at, last_used_at').eq('user_id', u.user.id).maybeSingle()
+        if (data) return json(data)
+      }
+      const row = { user_id: u.user.id, token: fresh(), created_at: new Date().toISOString(), last_used_at: null }
+      const { error } = await admin.from('personal_links').upsert(row)
+      if (error) return json({ error: error.message }, 400)
+      return json(row)
     }
 
     if (me.role !== 'manager') return json({ error: 'Only the Academic Manager can do this' }, 403)

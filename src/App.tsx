@@ -2,6 +2,7 @@ import { HashRouter, Navigate, Route, Routes } from 'react-router-dom'
 import { AuthProvider, useAuth } from './lib/auth'
 import Layout from './components/Layout'
 import Login from './pages/Login'
+import LinkLogin from './pages/LinkLogin'
 import Notifications from './pages/shared/Notifications'
 import Incidents from './pages/shared/Incidents'
 import TeamSchedule from './pages/shared/TeamSchedule'
@@ -48,6 +49,7 @@ function RoleRoutes() {
   return (
     <Routes>
       <Route path="/login" element={<Login />} />
+      <Route path="/l/:token" element={<LinkLogin />} />
       <Route element={<Protected />}>
         <Route index element={<Home />} />
         <Route path="notifications" element={<Notifications />} />
