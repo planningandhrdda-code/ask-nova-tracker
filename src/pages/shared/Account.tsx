@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useAuth } from '../../lib/auth'
 import { adminCall } from '../../lib/admin'
+import { supabase, usernameToEmail } from '../../lib/supabase'
 import { Card, ErrorBox, Field, PageHeader, Success } from '../../lib/ui'
 
 export default function Account() {
@@ -15,7 +16,12 @@ export default function Account() {
           e.preventDefault(); setErr(null); setOk(false)
           if (n1 !== n2) return setErr('The two new passwords do not match.')
           setBusy(true)
-          try { await adminCall({ action: 'change_own_password', current_password: cur, new_password: n1 }); setOk(true); setCur(''); setN1(''); setN2('') }
+          try {
+            await adminCall({ action: 'change_own_password', current_password: cur, new_password: n1 })
+            // Changing the password ends all logins on the server, so sign in again right away with the new one.
+            await supabase.auth.signInWithPassword({ email: usernameToEmail(profile!.username), password: n1 })
+            setOk(true); setCur(''); setN1(''); setN2('')
+          }
           catch (e: any) { setErr(e.message) } finally { setBusy(false) }
         }}>
           <Field label="Current password"><input className="input" type="password" required value={cur} onChange={(e) => setCur(e.target.value)} /></Field>
