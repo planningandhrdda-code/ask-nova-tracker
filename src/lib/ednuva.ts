@@ -23,20 +23,34 @@ export function parseGrid(grid: unknown[][]): AgentRow[] {
     if (!name || /^(agent|total|showing)/i.test(name)) continue
     const resolved = num(r[col.resolved]), responded = num(r[col.responded])
     if (!resolved && !responded) continue
-    out.push({ agent_name: name, resolved, responded, avg_rating: rating(r[col.rating]), avg_first_response: col.first >= 0 ? (String(r[col.first] ?? '').trim() || null) : null })
+    const first = col.first >= 0 ? String(r[col.first] ?? '').trim() : ''
+    out.push({ agent_name: name, resolved, responded, avg_rating: rating(r[col.rating]), avg_first_response: first && first !== 'N/A' ? first : null })
   }
   return out
 }
 
+/** Report details Ednuva writes above the table: From, To, Total chats received / responded. */
+export interface Meta { from?: string; to?: string; received?: number; responded?: number }
+export function parseMeta(grid: unknown[][]): Meta {
+  const m: Meta = {}
+  for (const r of grid.slice(0, 15)) {
+    const k = String(r[0] ?? '').trim().toLowerCase(), v = String(r[1] ?? '').trim()
+    if (k === 'from' && /^\d{4}-\d{2}-\d{2}$/.test(v)) m.from = v
+    else if (k === 'to' && /^\d{4}-\d{2}-\d{2}$/.test(v)) m.to = v
+    else if (k.startsWith('total chats received')) m.received = num(v)
+    else if (k.startsWith('total chats responded')) m.responded = num(v)
+  }
+  return m
+}
+
 export async function parseFile(file: File) {
   const wb = XLSX.read(await file.arrayBuffer())
-  const rows: AgentRow[] = []
   for (const name of wb.SheetNames) {
     const grid = XLSX.utils.sheet_to_json<unknown[]>(wb.Sheets[name], { header: 1, raw: false, defval: '' })
-    rows.push(...parseGrid(grid))
-    if (rows.length) break
+    const rows = parseGrid(grid)
+    if (rows.length) return { rows, meta: parseMeta(grid) }
   }
-  return rows
+  return { rows: [] as AgentRow[], meta: {} as Meta }
 }
 
 export const parseText = (text: string) => parseGrid(text.split(/\r?\n/).map((l) => l.split('\t')))
