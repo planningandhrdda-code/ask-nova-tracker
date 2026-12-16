@@ -57,8 +57,8 @@ function RoleRoutes() {
         <Route path="incidents" element={<Incidents />} />
         <Route path="account" element={<Account />} />
         {r !== 'manager' && <Route path="help" element={<Help />} />}
+        {r !== 'manager' && <Route path="my-schedule" element={<MySchedule />} />}
         {r === 'assistant' && <>
-          <Route path="my-schedule" element={<MySchedule />} />
           <Route path="my-reports" element={<MyReports />} />
           <Route path="feedback" element={<Feedback />} />
         </>}

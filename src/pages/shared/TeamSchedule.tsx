@@ -34,9 +34,13 @@ export default function TeamSchedule() {
   const cell = (uid: string, d: string) => data.entries.filter((x: any) => x.user_id === uid && x.work_date === d)
   const shownDates = f.day ? dates.filter((_, i) => String(i) === f.day) : dates
   const visible = assistants.filter((p) => !f.shift || shownDates.some((d) => cell(p.id, d).some((x: any) => x.shift === f.shift)))
-  const count = (d: string, sh: string) => data.entries.filter((x: any) => x.work_date === d && x.shift === sh).length
+  const isAsst = (uid: string) => people[uid]?.role === 'assistant'
+  const count = (d: string, sh: string) => data.entries.filter((x: any) => x.work_date === d && x.shift === sh && isAsst(x.user_id)).length
+  const supervisors = (team.data ?? []).filter((p) => p.role === 'supervisor' && p.active).filter((p) => !f.who)
+    .filter((p) => !f.shift || shownDates.some((d) => cell(p.id, d).some((x: any) => x.shift === f.shift)))
+  const supCount = (d: string, sh: string) => data.entries.filter((x: any) => x.work_date === d && x.shift === sh && people[x.user_id]?.role === 'supervisor').length
   const pending = data.entries.filter((x: any) => !x.approved)
-  const missing = assistants.filter((p) => !data.entries.some((x: any) => x.user_id === p.id))
+  const missing = [...(team.data ?? []).filter((p) => p.role === 'supervisor' && p.active), ...assistants].filter((p) => !data.entries.some((x: any) => x.user_id === p.id))
 
   async function setCell(uid: string, d: string, raw: string) {
     await supabase.from('schedule_entries').delete().eq('user_id', uid).eq('work_date', d)
@@ -50,12 +54,32 @@ export default function TeamSchedule() {
   }
   async function approveAll() {
     await supabase.from('schedule_entries').update({ approved: true, approved_by: profile!.id }).gte('work_date', dates[0]).lte('work_date', dates[6]).eq('approved', false)
-    setMsg('Week approved. Assistants can now only change shifts through requests.'); reload()
+    setMsg('Week approved. Assistants and supervisors can now only change shifts through requests.'); reload()
   }
   function exportWeek() {
-    exportExcel(`schedule-${dates[0]}`, [{ name: 'Schedule', rows: assistants.map((p) => ({ Assistant: p.full_name, Category: categoryLabel(p.category), Group: people[p.discussion_supervisor_id ?? '']?.full_name ?? '',
+    exportExcel(`schedule-${dates[0]}`, [{ name: 'Schedule', rows: [...supervisors, ...assistants].map((p) => ({ Name: p.full_name, Role: p.role, Category: categoryLabel(p.category), Group: people[p.discussion_supervisor_id ?? '']?.full_name ?? '',
       ...Object.fromEntries(dates.map((d, i) => [WEEK_DAYS[i], cell(p.id, d).map((x: any) => x.shift).join(' + ') || '-'])) })) }])
   }
+
+  const renderRow = (p: any) => (
+
+            <tr key={p.id}>
+              <td className="whitespace-nowrap"><div className="font-medium">{p.full_name}</div><div className="text-xs text-slate-400">{p.role === 'supervisor' ? 'Supervisor' : `${categoryLabel(p.category)} · ${people[p.discussion_supervisor_id ?? '']?.full_name ?? 'no group'}`}</div>
+                {nightRule(dates.flatMap((d) => cell(p.id, d).filter((x: any) => x.shift === 'night').map((x: any) => x.end_time))) && <Badge tone="red">Too many 1 AM nights</Badge>}</td>
+              {shownDates.map((d) => {
+                const xs = cell(p.id, d)
+                const nightEnd = xs.find((x: any) => x.shift === 'night')?.end_time?.startsWith('01') ? '1' : ''
+                const v = (xs.length === 2 ? 'both' : xs[0]?.shift ?? '') + (xs.some((x: any) => x.shift === 'night') ? nightEnd : '')
+                return <td key={d} className="text-center">
+                  {isManager ? (
+                    <select className={`rounded-md text-xs px-1 py-1 border-0 ${xs[0] ? cellStyle[xs[0].shift] : 'bg-white text-slate-300'} ${xs.some((x: any) => !x.approved) ? 'ring-2 ring-amber-400' : ''}`} value={v} onChange={(e) => setCell(p.id, d, e.target.value)}>
+                      <option value="">—</option><option value="morning">Morning</option><option value="night">Night → 3</option><option value="night1">Night → 1</option><option value="both">M + N → 3</option><option value="both1">M + N → 1</option><option value="off">Off</option>
+                    </select>
+                  ) : xs.length ? xs.map((x: any) => <div key={x.id}><span className={`rounded px-1.5 py-0.5 text-xs ${cellStyle[x.shift]}`}>{x.shift}{x.start_time && x.shift !== 'off' ? ` ${x.start_time.slice(0, 5)}` : ''}{x.shift === 'night' ? `→${nightEndLabel(x.end_time)}` : ''}</span></div>) : <span className="text-slate-300">—</span>}
+                </td>
+              })}
+            </tr>
+  )
 
   return (
     <>
@@ -78,30 +102,20 @@ export default function TeamSchedule() {
       <Card>
         <div className="overflow-x-auto -m-5"><table className="tbl">
           <thead>
-            <tr><th>Assistant</th>{shownDates.map((d) => <th key={d} className="text-center">{WEEK_DAYS[dates.indexOf(d)]}<div className="font-normal normal-case">{fmtDate(d).split(' ').slice(1).join(' ')}</div></th>)}</tr>
-            <tr className="bg-slate-50"><td className="text-xs text-slate-500">On shift (morning / night)</td>{shownDates.map((d) => {
+            <tr><th>Name</th>{shownDates.map((d) => <th key={d} className="text-center">{WEEK_DAYS[dates.indexOf(d)]}<div className="font-normal normal-case">{fmtDate(d).split(' ').slice(1).join(' ')}</div></th>)}</tr>
+            <tr className="bg-slate-50"><td className="text-xs text-slate-500">Assistants on shift (morning / night)</td>{shownDates.map((d) => {
               const m = count(d, 'morning'), n = count(d, 'night')
               return <td key={d} className="text-center text-xs"><span className={m < data.min ? 'text-rose-600 font-bold' : 'text-amber-700'}>{m}</span> / <span className={n < data.min ? 'text-rose-600 font-bold' : 'text-sky-700'}>{n}</span></td>
             })}</tr>
           </thead>
-          <tbody>{visible.map((p) => (
-            <tr key={p.id}>
-              <td className="whitespace-nowrap"><div className="font-medium">{p.full_name}</div><div className="text-xs text-slate-400">{categoryLabel(p.category)} · {people[p.discussion_supervisor_id ?? '']?.full_name ?? 'no group'}</div>
-                {nightRule(dates.flatMap((d) => cell(p.id, d).filter((x: any) => x.shift === 'night').map((x: any) => x.end_time))) && <Badge tone="red">Too many 1 AM nights</Badge>}</td>
-              {shownDates.map((d) => {
-                const xs = cell(p.id, d)
-                const nightEnd = xs.find((x: any) => x.shift === 'night')?.end_time?.startsWith('01') ? '1' : ''
-                const v = (xs.length === 2 ? 'both' : xs[0]?.shift ?? '') + (xs.some((x: any) => x.shift === 'night') ? nightEnd : '')
-                return <td key={d} className="text-center">
-                  {isManager ? (
-                    <select className={`rounded-md text-xs px-1 py-1 border-0 ${xs[0] ? cellStyle[xs[0].shift] : 'bg-white text-slate-300'} ${xs.some((x: any) => !x.approved) ? 'ring-2 ring-amber-400' : ''}`} value={v} onChange={(e) => setCell(p.id, d, e.target.value)}>
-                      <option value="">—</option><option value="morning">Morning</option><option value="night">Night → 3</option><option value="night1">Night → 1</option><option value="both">M + N → 3</option><option value="both1">M + N → 1</option><option value="off">Off</option>
-                    </select>
-                  ) : xs.length ? xs.map((x: any) => <div key={x.id}><span className={`rounded px-1.5 py-0.5 text-xs ${cellStyle[x.shift]}`}>{x.shift}{x.start_time && x.shift !== 'off' ? ` ${x.start_time.slice(0, 5)}` : ''}{x.shift === 'night' ? `→${nightEndLabel(x.end_time)}` : ''}</span></div>) : <span className="text-slate-300">—</span>}
-                </td>
-              })}
-            </tr>
-          ))}</tbody>
+          <tbody>
+            {supervisors.length > 0 && <>
+              <tr className="bg-violet-50"><td className="text-xs font-semibold text-violet-700">Supervisors (morning / night)</td>{shownDates.map((d) => <td key={d} className="text-center text-xs text-violet-700">{supCount(d, 'morning')} / {supCount(d, 'night')}</td>)}</tr>
+              {supervisors.map(renderRow)}
+              <tr className="bg-slate-50"><td colSpan={shownDates.length + 1} className="text-xs font-semibold text-slate-600">Assistants</td></tr>
+            </>}
+            {visible.map(renderRow)}
+          </tbody>
         </table></div>
         {isManager && <p className="text-xs text-slate-400 mt-6">Cells with an amber ring are not approved yet. Changing a cell saves and approves it.</p>}
       </Card>

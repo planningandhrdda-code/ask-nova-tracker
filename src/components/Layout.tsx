@@ -20,7 +20,8 @@ const NAV: Record<string, Item[]> = {
   ],
   supervisor: [
     { to: '/', label: 'My Shift', icon: Clock },
-    { to: '/team-schedule', label: 'Team Schedule', icon: CalendarDays },
+    { to: '/my-schedule', label: 'My Schedule', icon: CalendarDays },
+    { to: '/team-schedule', label: 'Team Schedule', icon: Users },
     { to: '/discussions', label: 'Lesson Discussions', icon: BookOpen },
     { to: '/evaluations', label: 'Monthly Evaluations', icon: Star },
     { to: '/incidents', label: 'Incidents', icon: AlertTriangle },

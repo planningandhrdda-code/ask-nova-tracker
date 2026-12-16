@@ -68,7 +68,7 @@ export default function MySchedule() {
     if ((v === 'night' || v === 'both') && isFull(d, ends[d] === '01:00' ? 'night1' : 'night3'))
       setEnds({ ...ends, [d]: ends[d] === '01:00' ? '03:00' : '01:00' })
   }
-  const hasCaps = SLOTS.some((x) => cap[x.k] > 0)
+  const hasCaps = me.role === 'assistant' && SLOTS.some((x) => cap[x.k] > 0)
   const startTime = (sh: string) => sh === 'night' ? '20:00' : me.category === 'on_ground' ? '10:00' : '09:00'
 
   async function save() {
