@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { NavLink, Outlet, useNavigate } from 'react-router-dom'
 import {
   LayoutDashboard, CalendarDays, ClipboardList, AlertTriangle, Users, BarChart3, ShieldCheck, BookOpen,
-  Bell, LogOut, Menu, FileText, Inbox, Settings, Star, Clock, History, LifeBuoy, KeyRound, UserCog,
+  Bell, LogOut, Menu, FileText, Inbox, Settings, Star, Clock, History, LifeBuoy, KeyRound, UserCog, Scale,
 } from 'lucide-react'
 import { useAuth } from '../lib/auth'
 import { supabase } from '../lib/supabase'
@@ -38,6 +38,7 @@ const NAV: Record<string, Item[]> = {
     { to: '/requests', label: 'Schedule & Corrections', icon: Inbox },
     { to: '/lessons', label: 'Lessons & Discussions', icon: BookOpen },
     { to: '/evaluations', label: 'Monthly Evaluations', icon: Star },
+    { to: '/ednuva', label: 'Ednuva Compare', icon: Scale },
     { to: '/monthly-report', label: 'Monthly Report', icon: FileText },
     { to: '/team', label: 'Team', icon: Users },
     { to: '/accounts', label: 'Assistants Accounts', icon: KeyRound },

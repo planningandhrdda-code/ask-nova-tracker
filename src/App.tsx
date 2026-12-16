@@ -25,6 +25,7 @@ import Account from './pages/shared/Account'
 import Help from './pages/shared/Help'
 import Accounts from './pages/manager/Accounts'
 import HelpRequests from './pages/manager/HelpRequests'
+import EdnuvaCompare from './pages/manager/EdnuvaCompare'
 
 function Protected() {
   const { session, profile, loading } = useAuth()
@@ -73,6 +74,7 @@ function RoleRoutes() {
           <Route path="requests" element={<Requests />} />
           <Route path="lessons" element={<Lessons />} />
           <Route path="monthly-report" element={<MonthlyReport />} />
+          <Route path="ednuva" element={<EdnuvaCompare />} />
           <Route path="audit" element={<Audit />} />
           <Route path="settings" element={<Settings />} />
           <Route path="accounts" element={<Accounts />} />
