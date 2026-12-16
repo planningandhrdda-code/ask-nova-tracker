@@ -49,31 +49,59 @@ export default function Settings() {
   )
 }
 
+const RESET_PARTS: { k: string; label: string; hint: string }[] = [
+  { k: 'schedules', label: 'Schedules', hint: 'Weekly schedules and shift change requests' },
+  { k: 'attendance', label: 'Check-ins & daily reports', hint: 'Assistants\' check-ins, resolved chats and report corrections' },
+  { k: 'supervision', label: 'Supervision', hint: 'Supervisor shifts, periodic updates, chat reviews, assistant splits and spot checks' },
+  { k: 'lessons', label: 'Lessons & discussions', hint: 'Weekly lessons, who watched them and discussion sessions' },
+  { k: 'evaluations', label: 'Monthly evaluations', hint: 'Written evaluations and students\' ratings' },
+  { k: 'incidents', label: 'Incidents', hint: 'Reported problems and their uploaded files' },
+  { k: 'help', label: 'Manager help requests', hint: 'Assistants\' requests to you and your replies' },
+  { k: 'ednuva', label: 'Ednuva imports', hint: 'Uploaded Ednuva files and their numbers' },
+  { k: 'notifications', label: 'Notifications', hint: 'Everyone\'s bell notifications' },
+  { k: 'audit', label: 'Audit log', hint: 'The history of who changed what' },
+]
+
 function ResetCard() {
   const [text, setText] = useState('')
   const [busy, setBusy] = useState(false)
   const [msg, setMsg] = useState<string | null>(null)
   const [err, setErr] = useState<string | null>(null)
+  const [pick, setPick] = useState<Record<string, boolean>>({})
+  const chosen = RESET_PARTS.filter((x) => pick[x.k])
+  const all = chosen.length === RESET_PARTS.length
   return (
     <div className="card mt-6 border-red-300">
       <h2 className="text-lg font-semibold text-red-700">Danger zone: reset app data</h2>
       <p className="text-sm text-slate-600 mt-1">
-        Deletes ALL activity: schedules, attendance, daily reports, supervisor shifts/updates/reviews, spot checks, lessons, discussion sessions,
-        evaluations, incidents and their files, help requests, notifications and the audit log. Accounts, passwords and settings are kept.
-        This cannot be undone.
+        Tick what you want to delete. Accounts, passwords and settings are always kept. This cannot be undone.
       </p>
+      <div className="flex gap-3 mt-3 text-xs">
+        <button type="button" className="text-brand-700 underline" onClick={() => setPick(Object.fromEntries(RESET_PARTS.map((x) => [x.k, true])))}>Select all</button>
+        <button type="button" className="text-slate-500 underline" onClick={() => setPick({})}>Clear</button>
+      </div>
+      <div className="grid sm:grid-cols-2 gap-2 mt-2">
+        {RESET_PARTS.map((x) => (
+          <label key={x.k} className={`flex items-start gap-3 rounded-lg border px-3 py-2 cursor-pointer ${pick[x.k] ? 'border-red-300 bg-red-50' : 'border-slate-200 hover:bg-slate-50'}`}>
+            <input type="checkbox" className="mt-1" checked={!!pick[x.k]} onChange={(e) => setPick({ ...pick, [x.k]: e.target.checked })} />
+            <span><span className="font-medium text-sm">{x.label}</span><span className="block text-xs text-slate-500">{x.hint}</span></span>
+          </label>
+        ))}
+      </div>
       <div className="flex flex-wrap items-end gap-3 mt-4">
         <Field label='Type RESET to confirm'><input className="input !w-48" value={text} onChange={(e) => setText(e.target.value)} placeholder="RESET" /></Field>
-        <button className="btn-danger" disabled={text !== 'RESET' || busy} onClick={async () => {
-          if (!window.confirm('Delete all activity data? This cannot be undone.')) return
+        <button className="btn-danger" disabled={text !== 'RESET' || busy || !chosen.length} onClick={async () => {
+          if (!window.confirm(`Delete: ${chosen.map((x) => x.label).join(', ')}?\n\nThis cannot be undone.`)) return
           setBusy(true); setErr(null); setMsg(null)
-          const { data: files } = await supabase.from('incident_attachments').select('storage_path')
-          const paths = (files ?? []).map((f: any) => f.storage_path).filter(Boolean)
-          for (let i = 0; i < paths.length; i += 100) await supabase.storage.from('evidence').remove(paths.slice(i, i + 100))
-          const { error } = await supabase.rpc('reset_activity_data', { confirm: 'RESET' })
+          if (pick.incidents) {
+            const { data: files } = await supabase.from('incident_attachments').select('storage_path')
+            const paths = (files ?? []).map((f: any) => f.storage_path).filter(Boolean)
+            for (let i = 0; i < paths.length; i += 100) await supabase.storage.from('evidence').remove(paths.slice(i, i + 100))
+          }
+          const { error } = await supabase.rpc('reset_selected', { confirm: 'RESET', parts: chosen.map((x) => x.k) })
           setBusy(false)
-          if (error) setErr(error.message); else { setMsg('All activity data was deleted. The app is fresh.'); setText('') }
-        }}>{busy ? 'Resetting…' : 'Reset everything'}</button>
+          if (error) setErr(error.message); else { setMsg(`Deleted: ${chosen.map((x) => x.label).join(', ')}.`); setText(''); setPick({}) }
+        }}>{busy ? 'Deleting…' : all ? 'Delete everything selected' : chosen.length ? `Delete ${chosen.length} selected` : 'Choose what to delete'}</button>
       </div>
       <div className="mt-3"><ErrorBox error={err} />{msg && <Success>{msg}</Success>}</div>
     </div>
