@@ -56,6 +56,11 @@ export default function TeamSchedule() {
     await supabase.from('schedule_entries').update({ approved: true, approved_by: profile!.id }).gte('work_date', dates[0]).lte('work_date', dates[6]).eq('approved', false)
     setMsg('Week approved. Assistants and supervisors can now only change shifts through requests.'); reload()
   }
+  async function undoApproval() {
+    if (!window.confirm('Undo the approval of this week? Assistants and supervisors will be able to change their days again, then you approve the week again.')) return
+    const { error } = await supabase.from('schedule_entries').update({ approved: false, approved_by: null }).gte('work_date', dates[0]).lte('work_date', dates[6]).eq('approved', true)
+    setMsg(error ? error.message : 'Approval undone. Everyone can change their days for this week again.'); reload()
+  }
   function exportWeek() {
     exportExcel(`schedule-${dates[0]}`, [{ name: 'Schedule', rows: [...supervisors, ...assistants].map((p) => ({ Name: p.full_name, Role: p.role, Category: categoryLabel(p.category), Group: people[p.discussion_supervisor_id ?? '']?.full_name ?? '',
       ...Object.fromEntries(dates.map((d, i) => [WEEK_DAYS[i], cell(p.id, d).map((x: any) => x.shift).join(' + ') || '-'])) })) }])
@@ -89,6 +94,7 @@ export default function TeamSchedule() {
         <button className="btn-secondary" onClick={() => setStart(addDays(start, 7))}>Next →</button>
         <button className="btn-secondary" onClick={exportWeek}>Export Excel</button>
         {isManager && pending.length > 0 && <button className="btn-primary" onClick={approveAll}>Approve week ({pending.length})</button>}
+        {isManager && data.entries.some((x: any) => x.approved) && <button className="btn-secondary" onClick={undoApproval}>Undo approval</button>}
       </>} />
       {msg && <Success>{msg}</Success>}
       {missing.length > 0 && <div className="rounded-lg bg-amber-50 text-amber-800 text-sm px-3 py-2 mb-4">No schedule submitted yet: {missing.map((p) => p.full_name).join(', ')}</div>}
