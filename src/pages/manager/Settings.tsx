@@ -8,6 +8,9 @@ const NUM: [string, string][] = [
   ['update_interval_minutes', 'Supervisor update every (minutes)'], ['update_grace_minutes', 'Grace period before "missed" (minutes)'],
   ['spot_check_response_minutes', 'Spot check answer time (minutes)'], ['min_per_shift', 'Minimum assistants per shift'],
 ]
+const CAP: [string, string][] = [
+  ['morning_capacity', 'Morning'], ['night1_capacity', 'Night until 1 AM'], ['night3_capacity', 'Night until 3 AM'],
+]
 const TIMES: [string, string][] = [
   ['morning_online_start', 'Morning start (online)'], ['morning_onground_start', 'Morning start (on-ground)'], ['morning_end', 'Morning end'],
   ['night_start', 'Night start'], ['night_end', 'Night end'], ['schedule_deadline_time', 'Schedule deadline time'],
@@ -29,6 +32,11 @@ export default function Settings() {
           if (error) setErr(error.message); else setMsg('Saved.')
         }}>
           <div className="grid md:grid-cols-2 gap-4">{NUM.map(([k, l]) => <Field key={k} label={l}><input className="input" type="number" min={1} value={data[k]} onChange={(e) => set(k, Number(e.target.value))} /></Field>)}</div>
+          <div>
+            <h3 className="font-semibold text-slate-800">Assistants per shift (every day)</h3>
+            <p className="text-xs text-slate-500 mb-2">How many assistants can choose each shift. When a shift is full, assistants can't pick it in My Schedule. 0 = no limit.</p>
+            <div className="grid md:grid-cols-3 gap-4">{CAP.map(([k, l]) => <Field key={k} label={l}><input className="input" type="number" min={0} value={data[k] ?? 0} onChange={(e) => set(k, Math.max(0, Number(e.target.value)))} /></Field>)}</div>
+          </div>
           <div className="grid md:grid-cols-3 gap-4">{TIMES.map(([k, l]) => <Field key={k} label={l}><input className="input" type="time" value={String(data[k]).slice(0, 5)} onChange={(e) => set(k, e.target.value)} /></Field>)}</div>
           <Field label="Schedule deadline day (for next week)"><select className="input !w-auto" value={data.schedule_deadline_dow} onChange={(e) => set('schedule_deadline_dow', Number(e.target.value))}>
             {[0, 1, 2, 3, 4, 5, 6].map((d) => <option key={d} value={d}>{WEEK_DAYS[(d + 1) % 7]}</option>)}</select></Field>

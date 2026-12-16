@@ -5,6 +5,11 @@ import { useLoad } from '../../lib/hooks'
 import { Badge, Card, ErrorBox, Field, Loading, Modal, PageHeader, Success, shiftBadge } from '../../lib/ui'
 import { WEEK_DAYS, addDays, fmtDate, nightEndLabel, nightRule, todayCairo, weekDates, weekStart } from '../../lib/time'
 
+type Slot = 'morning' | 'night1' | 'night3'
+const SLOTS: { k: Slot; label: string }[] = [
+  { k: 'morning', label: 'Morning' }, { k: 'night1', label: 'Night → 1 AM' }, { k: 'night3', label: 'Night → 3 AM' },
+]
+
 const OPTIONS = [
   { v: 'off', label: 'Off' },
   { v: 'morning', label: 'Morning' },
@@ -24,11 +29,14 @@ export default function MySchedule() {
   const [req, setReq] = useState<{ date: string; from: string } | null>(null)
 
   const { data, loading, reload } = useLoad(async () => {
-    const [e, r, s] = await Promise.all([
+    const [e, r, s, c] = await Promise.all([
       supabase.from('schedule_entries').select('*').eq('user_id', me.id).gte('work_date', dates[0]).lte('work_date', dates[6]),
       supabase.from('schedule_change_requests').select('*').eq('user_id', me.id).order('created_at', { ascending: false }).limit(10),
       supabase.from('app_settings').select('*').single(),
+      supabase.rpc('shift_counts', { p_from: dates[0], p_to: dates[6] }),
     ])
+    const taken: Record<string, number> = {}
+    for (const x of (c.data ?? []) as any[]) taken[`${x.work_date}|${x.slot}`] = x.taken
     const map: Record<string, string> = {}
     const endMap: Record<string, string> = {}
     for (const d of dates) {
@@ -38,13 +46,29 @@ export default function MySchedule() {
       endMap[d] = rows.find((x: any) => x.shift === 'night')?.end_time?.slice(0, 5) ?? '03:00'
     }
     setDraft(map); setEnds(endMap)
-    return { entries: e.data ?? [], requests: r.data ?? [], settings: s.data }
+    return { entries: e.data ?? [], requests: r.data ?? [], settings: s.data, taken }
   }, [start])
 
   if (loading || !data) return <Loading />
   const locked = data.entries.some((x: any) => x.approved)
   const isCurrentOrPast = start <= weekStart(todayCairo())
   const editable = !locked && !isCurrentOrPast
+  const cap: Record<Slot, number> = { morning: Number(data.settings?.morning_capacity ?? 0), night1: Number(data.settings?.night1_capacity ?? 0), night3: Number(data.settings?.night3_capacity ?? 0) }
+  const others = (d: string, sl: Slot) => data.taken[`${d}|${sl}`] ?? 0
+  const isFull = (d: string, sl: Slot) => cap[sl] > 0 && others(d, sl) >= cap[sl]
+  const mine = (d: string, sl: Slot) => {
+    const v = draft[d]
+    if (sl === 'morning') return v === 'morning' || v === 'both'
+    if (v !== 'night' && v !== 'both') return false
+    return sl === 'night1' ? ends[d] === '01:00' : ends[d] !== '01:00'
+  }
+  const nightFull = (d: string) => isFull(d, 'night1') && isFull(d, 'night3')
+  function pick(d: string, v: string) {
+    setDraft({ ...draft, [d]: v })
+    if ((v === 'night' || v === 'both') && isFull(d, ends[d] === '01:00' ? 'night1' : 'night3'))
+      setEnds({ ...ends, [d]: ends[d] === '01:00' ? '03:00' : '01:00' })
+  }
+  const hasCaps = SLOTS.some((x) => cap[x.k] > 0)
   const startTime = (sh: string) => sh === 'night' ? '20:00' : me.category === 'on_ground' ? '10:00' : '09:00'
 
   async function save() {
@@ -83,15 +107,24 @@ export default function MySchedule() {
               <div key={d} className="rounded-lg border border-slate-200 p-3">
                 <div className="font-semibold text-sm">{WEEK_DAYS[i]}</div>
                 <div className="text-xs text-slate-400 mb-2">{fmtDate(d)}</div>
+                {hasCaps && <div className="mb-2 space-y-0.5">{SLOTS.filter((x) => cap[x.k] > 0).map((x) => {
+                  const left = Math.max(0, cap[x.k] - others(d, x.k) - (mine(d, x.k) ? 1 : 0))
+                  return <div key={x.k} className={`flex justify-between text-[11px] rounded px-1.5 py-0.5 ${left === 0 ? 'bg-rose-50 text-rose-700' : 'bg-slate-50 text-slate-600'}`}>
+                    <span>{x.label}</span><span className="font-semibold">{left}/{cap[x.k]}{left === 0 && !mine(d, x.k) ? ' · Full' : ''}</span></div>
+                })}</div>}
                 {editable ? (<>
-                  <select className="input !px-2" value={draft[d] ?? ''} onChange={(e) => setDraft({ ...draft, [d]: e.target.value })}>
+                  <select className="input !px-2" value={draft[d] ?? ''} onChange={(e) => pick(d, e.target.value)}>
                     <option value="">—</option>
-                    {OPTIONS.map((o) => <option key={o.v} value={o.v}>{o.label}</option>)}
+                    {OPTIONS.map((o) => {
+                      const full = (o.v === 'morning' || o.v === 'both') && isFull(d, 'morning') || (o.v === 'night' || o.v === 'both') && nightFull(d)
+                      return <option key={o.v} value={o.v} disabled={full && draft[d] !== o.v}>{o.label}{full ? ' (full)' : ''}</option>
+                    })}
                   </select>
                   {(draft[d] === 'night' || draft[d] === 'both') && (
                     <label className="block mt-2"><span className="text-[11px] text-slate-500">Night ends at</span>
                     <select className="input !px-2 text-sm" value={ends[d] ?? '03:00'} onChange={(e) => setEnds({ ...ends, [d]: e.target.value })}>
-                      <option value="03:00">3 AM</option><option value="01:00">1 AM</option>
+                      <option value="03:00" disabled={isFull(d, 'night3') && ends[d] === '01:00'}>3 AM{isFull(d, 'night3') ? ' (full)' : ''}</option>
+                      <option value="01:00" disabled={isFull(d, 'night1') && ends[d] !== '01:00'}>1 AM{isFull(d, 'night1') ? ' (full)' : ''}</option>
                     </select></label>
                   )}
                 </>) : (
@@ -111,7 +144,7 @@ export default function MySchedule() {
           })}
         </div>
         {editable && <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
-          <p className="text-xs text-slate-500">Night shifts: choose to finish at 1 AM or 3 AM. At least one night in every three must end at 3 AM.</p>
+          <p className="text-xs text-slate-500">{hasCaps && <>Numbers under each day = places left / total places. A full shift can't be chosen. </>}Night shifts: choose to finish at 1 AM or 3 AM. At least one night in every three must end at 3 AM.</p>
           <button className="btn-primary" onClick={save}>Save schedule</button></div>}
       </Card>
 
