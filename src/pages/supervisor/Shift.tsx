@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { AlertTriangle, CheckCircle2, Clock, LogIn, Plus, Trash2 } from 'lucide-react'
+import { AlertTriangle, CheckCircle2, Clock, LogIn, Plus, Trash2, Users } from 'lucide-react'
 import { supabase } from '../../lib/supabase'
 import { useAuth } from '../../lib/auth'
 import { byId, useLoad, useTeam } from '../../lib/hooks'
@@ -22,11 +22,13 @@ export default function SupervisorShift() {
 
   const { data, loading, reload } = useLoad(async () => {
     const { data: ss } = await supabase.from('supervisor_shifts').select('*').eq('supervisor_id', me.id).eq('work_date', workDate).eq('shift', shift).maybeSingle()
-    const [sched, att, reps, settings] = await Promise.all([
+    const [sched, att, reps, settings, asg, sups] = await Promise.all([
       supabase.from('schedule_entries').select('user_id').eq('work_date', workDate).eq('shift', shift),
       supabase.from('attendance').select('*').eq('work_date', workDate).eq('shift', shift),
       supabase.from('assistant_daily_reports').select('*').eq('work_date', workDate).eq('shift', shift),
       supabase.from('app_settings').select('*').single(),
+      supabase.from('shift_assignments').select('assistant_id, supervisor_id').eq('work_date', workDate).eq('shift', shift),
+      supabase.from('supervisor_shifts').select('supervisor_id').eq('work_date', workDate).eq('shift', shift),
     ])
     let updates: any[] = [], records: any[] = [], spots: any[] = []
     if (ss) {
@@ -38,13 +40,16 @@ export default function SupervisorShift() {
       updates = u.data ?? []; records = r.data ?? []; spots = s.data ?? []
     }
     const onShift = Array.from(new Set([...(sched.data ?? []).map((x: any) => x.user_id), ...(att.data ?? []).map((x: any) => x.user_id)]))
-    return { ss, onShift, att: att.data ?? [], reps: reps.data ?? [], updates, records, spots, settings: settings.data }
+    const assigned: Record<string, string> = Object.fromEntries((asg.data ?? []).map((x: any) => [x.assistant_id, x.supervisor_id]))
+    const otherSups = (sups.data ?? []).map((x: any) => x.supervisor_id).filter((id: string) => id !== me.id)
+    return { ss, onShift, assigned, otherSups, att: att.data ?? [], reps: reps.data ?? [], updates, records, spots, settings: settings.data }
   }, [workDate, shift])
 
   async function run(fn: () => PromiseLike<{ error: any }>, msg: string) {
     setErr(null); setOk(null)
     const { error } = await fn()
-    if (error) setErr(error.message); else { setOk(msg); reload() }
+    if (error?.code === '23505') { setErr('Another supervisor already took this assistant. The list is now up to date.'); reload() }
+    else if (error) setErr(error.message); else { setOk(msg); reload() }
   }
 
   const header = (
@@ -74,7 +79,9 @@ export default function SupervisorShift() {
   const overdue = !done && sinceLast > interval + (data.settings?.update_grace_minutes ?? 15)
   const supervised = new Set(data.records.map((r: any) => r.assistant_id))
   const chatsReviewed = data.records.reduce((s: number, r: any) => s + r.chat_reviews.length, 0)
-  const notSupervised = data.onShift.filter((id) => !supervised.has(id))
+  // My assistants = the ones I took, plus anyone no supervisor has taken yet
+  const mine = data.onShift.filter((id) => !data.assigned[id] || data.assigned[id] === me.id)
+  const notSupervised = mine.filter((id) => !supervised.has(id))
 
   return (
     <>
@@ -85,24 +92,27 @@ export default function SupervisorShift() {
       <div className="grid grid-cols-2 lg:grid-cols-5 gap-3 mb-6">
         <Stat label="Checked in" value={fmtTime(ss.check_in_at)} hint={shiftBadge(shift)} />
         <Stat label="Updates sent" value={data.updates.length} hint={`Last ${sinceLast} min ago`} tone={overdue ? 'bad' : 'default'} />
-        <Stat label="Assistants supervised" value={`${supervised.size}/${data.onShift.length}`} tone={notSupervised.length ? 'warn' : 'good'} />
+        <Stat label="Assistants supervised" value={`${mine.filter((id) => supervised.has(id)).length}/${mine.length}`} tone={notSupervised.length ? 'warn' : 'good'} />
         <Stat label="Chats reviewed" value={chatsReviewed} />
         <Stat label="Final report" value={done ? 'Submitted' : 'Pending'} tone={done ? 'good' : 'warn'} />
       </div>
       {overdue && <div className="rounded-lg bg-rose-50 text-rose-700 px-4 py-3 mb-6 flex items-center gap-2"><AlertTriangle size={18} /> Your periodic update is overdue. Send one now.</div>}
 
-      <div className="grid lg:grid-cols-2 gap-6">
-        {!done && <UpdateForm onShift={data.onShift} att={data.att} people={people} shiftId={ss.id} onDone={() => { setOk('Update sent.'); reload() }} interval={interval} sinceLast={sinceLast} />}
+      <SplitAssistants onShift={data.onShift} assigned={data.assigned} otherSups={data.otherSups} people={people} me={me.id} done={done}
+        workDate={workDate} shift={shift} run={run} />
 
-        <Card title="Coverage" actions={!done && <button className="btn-primary !py-1" onClick={() => setReviewFor('')}><Plus size={14} /> Add review</button>}>
-          {!data.onShift.length ? <Empty>No assistants scheduled or checked in for this shift yet.</Empty> : (
+      <div className="grid lg:grid-cols-2 gap-6">
+        {!done && <UpdateForm onShift={mine} att={data.att} people={people} shiftId={ss.id} onDone={() => { setOk('Update sent.'); reload() }} interval={interval} sinceLast={sinceLast} />}
+
+        <Card title="Coverage (my assistants)" actions={!done && <button className="btn-primary !py-1" onClick={() => setReviewFor('')}><Plus size={14} /> Add review</button>}>
+          {!mine.length ? <Empty>{data.onShift.length ? 'All assistants on this shift were taken by other supervisors.' : 'No assistants scheduled or checked in for this shift yet.'}</Empty> : (
             <table className="tbl -mx-5 -my-5"><thead><tr><th>Assistant</th><th>Check-in</th><th>Reviews</th><th>Report</th><th /></tr></thead>
-              <tbody>{data.onShift.map((id) => {
+              <tbody>{mine.map((id) => {
                 const recs = data.records.filter((r: any) => r.assistant_id === id)
                 const a = data.att.find((x: any) => x.user_id === id)
                 const rep = data.reps.find((x: any) => x.assistant_id === id)
                 return <tr key={id}>
-                  <td className="font-medium">{people[id]?.full_name}</td>
+                  <td className="font-medium">{people[id]?.full_name}{!data.assigned[id] && <span className="ml-1 text-[10px] text-slate-400">(not taken)</span>}</td>
                   <td>{a ? fmtTime(a.check_in_at) : <Badge tone="red">No</Badge>}</td>
                   <td>{recs.length ? <Badge tone="green">{recs.reduce((s: number, r: any) => s + r.chat_reviews.length, 0)} chats</Badge> : <Badge tone="amber">Not yet</Badge>}</td>
                   <td>{rep ? `${rep.chats_resolved} resolved` : '—'}</td>
@@ -129,9 +139,42 @@ export default function SupervisorShift() {
         <FinalReport ss={ss} done={done} supervisedCount={supervised.size} chatsReviewed={chatsReviewed} notSupervised={notSupervised.map((id) => people[id]?.full_name)}
           onDone={() => { setOk('Final report submitted. Shift complete.'); reload() }} />
       </div>
-      <ReviewModal open={reviewFor !== null} initial={reviewFor ?? ''} shiftId={ss.id} assistants={data.onShift.length ? data.onShift : (team.data ?? []).filter((p) => p.role === 'assistant' && p.active).map((p) => p.id)} people={people}
+      <ReviewModal open={reviewFor !== null} initial={reviewFor ?? ''} shiftId={ss.id} assistants={mine.length ? mine : (team.data ?? []).filter((p) => p.role === 'assistant' && p.active).map((p) => p.id)} people={people}
         onClose={() => setReviewFor(null)} onDone={() => { setReviewFor(null); setOk('Review saved and sent to the assistant.'); reload() }} />
     </>
+  )
+}
+
+function SplitAssistants({ onShift, assigned, otherSups, people, me, done, workDate, shift, run }: any) {
+  const [open, setOpen] = useState(true)
+  if (!onShift.length) return null
+  const free = onShift.filter((id: string) => !assigned[id])
+  const myCount = onShift.filter((id: string) => assigned[id] === me).length
+  const take = (ids: string[]) => run(() => supabase.from('shift_assignments').insert(ids.map((assistant_id) => ({ work_date: workDate, shift, assistant_id, supervisor_id: me }))), ids.length > 1 ? `You took ${ids.length} assistants.` : 'Assistant added to your list.')
+  const release = (id: string) => run(() => supabase.from('shift_assignments').delete().eq('work_date', workDate).eq('shift', shift).eq('assistant_id', id), 'Assistant released.')
+  return (
+    <Card className="mb-6" title={<span className="flex items-center gap-2"><Users size={16} /> Split assistants <span className="text-xs font-normal text-slate-500">· {myCount} mine · {free.length} not taken · {onShift.length - myCount - free.length} with other supervisors</span></span>}
+      actions={<div className="flex gap-2">
+        {!done && free.length > 0 && <button className="btn-secondary !py-1" onClick={() => take(free)}>Take all not taken ({free.length})</button>}
+        <button className="btn-secondary !py-1" onClick={() => setOpen(!open)}>{open ? 'Hide' : 'Show'}</button></div>}>
+      {open && <>
+        <p className="text-xs text-slate-500 mb-3">
+          {otherSups.length ? <>Also on this shift: <b>{otherSups.map((id: string) => people[id]?.full_name).join(', ')}</b>. </> : 'No other supervisor has checked in to this shift yet. '}
+          Take the assistants you will supervise. Each assistant can belong to one supervisor; the ones nobody takes stay with everyone.
+        </p>
+        <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-2">
+          {onShift.map((id: string) => {
+            const owner = assigned[id]
+            return <div key={id} className={`flex items-center justify-between gap-2 rounded-lg border px-3 py-2 text-sm ${owner === me ? 'border-emerald-300 bg-emerald-50' : owner ? 'border-slate-200 bg-slate-50 text-slate-500' : 'border-slate-200'}`}>
+              <span className="font-medium truncate">{people[id]?.full_name}</span>
+              {owner === me ? <span className="flex items-center gap-2 shrink-0"><Badge tone="green">Mine</Badge>{!done && <button className="text-xs text-rose-600 hover:underline" onClick={() => release(id)}>Release</button>}</span>
+                : owner ? <span className="text-xs shrink-0">with {people[owner]?.full_name?.split(' ')[0]}</span>
+                : !done && <button className="btn-primary !py-0.5 !px-2 text-xs shrink-0" onClick={() => take([id])}>Take</button>}
+            </div>
+          })}
+        </div>
+      </>}
+    </Card>
   )
 }
 
