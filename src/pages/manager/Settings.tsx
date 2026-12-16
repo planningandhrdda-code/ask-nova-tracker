@@ -74,7 +74,7 @@ function ResetCard() {
   const chosen = RESET_PARTS.filter((x) => pick[x.k])
   const all = chosen.length === RESET_PARTS.length
   return (
-    <div className="card mt-6 border-red-300">
+    <div className="card mt-6 border-red-300 p-5">
       <h2 className="text-lg font-semibold text-red-700">Danger zone: reset app data</h2>
       <p className="text-sm text-slate-600 mt-1">
         Tick what you want to delete. Accounts, passwords and settings are always kept. This cannot be undone.
