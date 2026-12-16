@@ -7,7 +7,7 @@ import { WEEK_DAYS, addDays, fmtDate, nightEndLabel, nightRule, todayCairo, week
 
 type Slot = 'morning' | 'night1' | 'night3'
 const SLOTS: { k: Slot; label: string }[] = [
-  { k: 'morning', label: 'Morning' }, { k: 'night1', label: 'Night → 1 AM' }, { k: 'night3', label: 'Night → 3 AM' },
+  { k: 'morning', label: 'Morning' }, { k: 'night1', label: 'Night 1AM' }, { k: 'night3', label: 'Night 3AM' },
 ]
 
 const OPTIONS = [
@@ -109,8 +109,8 @@ export default function MySchedule() {
                 <div className="text-xs text-slate-400 mb-2">{fmtDate(d)}</div>
                 {hasCaps && <div className="mb-2 space-y-0.5">{SLOTS.filter((x) => cap[x.k] > 0).map((x) => {
                   const left = Math.max(0, cap[x.k] - others(d, x.k) - (mine(d, x.k) ? 1 : 0))
-                  return <div key={x.k} className={`flex justify-between text-[11px] rounded px-1.5 py-0.5 ${left === 0 ? 'bg-rose-50 text-rose-700' : 'bg-slate-50 text-slate-600'}`}>
-                    <span>{x.label}</span><span className="font-semibold">{left}/{cap[x.k]}{left === 0 && !mine(d, x.k) ? ' · Full' : ''}</span></div>
+                  return <div key={x.k} title={left === 0 ? 'Full' : `${left} of ${cap[x.k]} places left`} className={`flex justify-between gap-1 whitespace-nowrap text-[11px] rounded px-1.5 py-0.5 ${left === 0 ? 'bg-rose-100 text-rose-700 font-semibold' : 'bg-slate-50 text-slate-600'}`}>
+                    <span>{x.label}</span><span className="font-semibold">{left}/{cap[x.k]}</span></div>
                 })}</div>}
                 {editable ? (<>
                   <select className="input !px-2" value={draft[d] ?? ''} onChange={(e) => pick(d, e.target.value)}>
@@ -144,7 +144,7 @@ export default function MySchedule() {
           })}
         </div>
         {editable && <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
-          <p className="text-xs text-slate-500">{hasCaps && <>Numbers under each day = places left / total places. A full shift can't be chosen. </>}Night shifts: choose to finish at 1 AM or 3 AM. At least one night in every three must end at 3 AM.</p>
+          <p className="text-xs text-slate-500">{hasCaps && <>Numbers under each day = places left / total places. Red = full, it can't be chosen. </>}Night shifts: choose to finish at 1 AM or 3 AM. At least one night in every three must end at 3 AM.</p>
           <button className="btn-primary" onClick={save}>Save schedule</button></div>}
       </Card>
 
