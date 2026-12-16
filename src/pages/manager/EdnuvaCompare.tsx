@@ -3,7 +3,7 @@ import { supabase, type Profile } from '../../lib/supabase'
 import { useLoad, useTeam } from '../../lib/hooks'
 import { Badge, Card, Empty, ErrorBox, Field, Loading, Modal, PageHeader, Stat, Success } from '../../lib/ui'
 import { addDays, fmtDate, todayCairo } from '../../lib/time'
-import { matchAgent, parseFile, parseText, type AgentRow } from '../../lib/ednuva'
+import { matchAgent, parseFile, parseText, type AgentRow, type Meta } from '../../lib/ednuva'
 import { exportExcel } from '../../lib/export'
 
 const KPI_URL = 'https://teacher.ednuva.com/support-chat-kpis'
@@ -148,19 +148,20 @@ function UploadModal({ open, team, onClose, onSaved }: { open: boolean; team: Pr
   const [to, setTo] = useState(yesterday)
   const [rows, setRows] = useState<AgentRow[] | null>(null)
   const [fileName, setFileName] = useState<string | null>(null)
+  const [meta, setMeta] = useState<Meta>({})
   const [paste, setPaste] = useState('')
   const [err, setErr] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const matched = useMemo(() => (rows ?? []).map((r) => ({ r, p: matchAgent(r.agent_name, team) })), [rows, team])
 
-  const reset = () => { setRows(null); setFileName(null); setPaste(''); setErr(null) }
+  const reset = () => { setRows(null); setFileName(null); setMeta({}); setPaste(''); setErr(null) }
   async function save() {
     if (!rows?.length) return
     if (to < from) return setErr('The "To" date is before the "From" date.')
     setBusy(true); setErr(null)
     // Same dates imported again replaces the old import.
     await supabase.from('ednuva_imports').delete().eq('period_from', from).eq('period_to', to)
-    const imp = await supabase.from('ednuva_imports').insert({ period_from: from, period_to: to, file_name: fileName, chats_responded: rows.reduce((s, r) => s + r.responded, 0) }).select('id').single()
+    const imp = await supabase.from('ednuva_imports').insert({ period_from: from, period_to: to, file_name: fileName, chats_received: meta.received ?? null, chats_responded: meta.responded ?? rows.reduce((s, r) => s + r.responded, 0) }).select('id').single()
     if (imp.error) { setBusy(false); return setErr(imp.error.message) }
     const seen = new Set<string>()
     const stats = matched.filter(({ r }) => !seen.has(r.agent_name) && seen.add(r.agent_name)).map(({ r, p }) => ({ import_id: imp.data.id, ...r, assistant_id: p?.id ?? null }))
@@ -175,8 +176,8 @@ function UploadModal({ open, team, onClose, onSaved }: { open: boolean; team: Pr
       <div className="space-y-4">
         <ol className="text-sm text-slate-600 list-decimal pl-5 space-y-1">
           <li>Open <a className="underline text-brand-700" href={KPI_URL} target="_blank" rel="noreferrer">Support Chat KPIs</a> on Ednuva.</li>
-          <li>Pick the same From / To dates as below, press Apply filters, then Export Excel.</li>
-          <li>Choose that file here (or copy the agents table and paste it).</li>
+          <li>Pick the From / To dates, press Apply filters, then Export Excel.</li>
+          <li>Choose that file here. The dates are read from the file (if you paste the table instead, set them below).</li>
         </ol>
         <div className="grid grid-cols-2 gap-3">
           <Field label="From"><input type="date" className="input" value={from} onChange={(e) => setFrom(e.target.value)} /></Field>
@@ -186,16 +187,22 @@ function UploadModal({ open, team, onClose, onSaved }: { open: boolean; team: Pr
           <input type="file" accept=".xlsx,.xls,.csv" className="block text-sm" onChange={async (e) => {
             const f = e.target.files?.[0]; if (!f) return
             setErr(null)
-            try { const r = await parseFile(f); setRows(r); setFileName(f.name); if (!r.length) setErr('No agent rows found in this file. Is it the Support Chat KPIs export?') }
+            try {
+              const { rows: r, meta: m } = await parseFile(f); setRows(r); setFileName(f.name); setMeta(m)
+              if (m.from) setFrom(m.from)
+              if (m.to) setTo(m.to)
+              if (!r.length) setErr('No agent rows found in this file. Is it the Support Chat KPIs export?')
+            }
             catch (x: any) { setErr('Could not read the file: ' + x.message) }
           }} />
         </Field>
         <Field label="…or paste the agents table">
-          <textarea className="input" rows={3} placeholder="Agent	Resolved	Responded	Average rating" value={paste} onChange={(e) => { setPaste(e.target.value); const r = parseText(e.target.value); setRows(r); setFileName(null) }} />
+          <textarea className="input" rows={3} placeholder="Agent	Resolved	Responded	Average rating" value={paste} onChange={(e) => { setPaste(e.target.value); const r = parseText(e.target.value); setRows(r); setFileName(null); setMeta({}) }} />
         </Field>
         <ErrorBox error={err} />
         {rows && rows.length > 0 && (
           <div>
+            {meta.from && <div className="text-xs text-slate-500 mb-1">File covers {fmtDate(meta.from)} → {fmtDate(meta.to)}{meta.received != null ? ` · ${meta.received} chats received, ${meta.responded} responded` : ''}</div>}
             <div className="text-sm font-semibold mb-1">{rows.length} active agents found · {matched.filter((m) => m.p).length} matched to the team</div>
             <div className="max-h-60 overflow-y-auto border border-slate-100 rounded-lg">
               <table className="w-full text-xs"><tbody>{matched.map(({ r, p }) => (
