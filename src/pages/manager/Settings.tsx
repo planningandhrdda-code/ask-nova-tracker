@@ -68,6 +68,9 @@ function ResetCard() {
   const [msg, setMsg] = useState<string | null>(null)
   const [err, setErr] = useState<string | null>(null)
   const [pick, setPick] = useState<Record<string, boolean>>({})
+  const [from, setFrom] = useState('')
+  const [to, setTo] = useState('')
+  const rangeText = from || to ? `from ${from || 'the beginning'} to ${to || 'today'}` : 'for all dates'
   const chosen = RESET_PARTS.filter((x) => pick[x.k])
   const all = chosen.length === RESET_PARTS.length
   return (
@@ -88,19 +91,30 @@ function ResetCard() {
           </label>
         ))}
       </div>
+      <div className="mt-4">
+        <span className="label">Dates (optional)</span>
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-sm text-slate-500">From</span><input className="input !w-auto" type="date" value={from} max={to || undefined} onChange={(e) => setFrom(e.target.value)} />
+          <span className="text-sm text-slate-500">To</span><input className="input !w-auto" type="date" value={to} min={from || undefined} onChange={(e) => setTo(e.target.value)} />
+          {(from || to) && <button type="button" className="text-xs text-slate-500 underline" onClick={() => { setFrom(''); setTo('') }}>Clear dates</button>}
+        </div>
+        <p className="text-xs text-slate-500 mt-1">Leave both empty to delete all dates. Only data dated inside the range is deleted (shift date, lesson release date, evaluation month, or the day it was created).</p>
+      </div>
       <div className="flex flex-wrap items-end gap-3 mt-4">
         <Field label='Type RESET to confirm'><input className="input !w-48" value={text} onChange={(e) => setText(e.target.value)} placeholder="RESET" /></Field>
         <button className="btn-danger" disabled={text !== 'RESET' || busy || !chosen.length} onClick={async () => {
-          if (!window.confirm(`Delete: ${chosen.map((x) => x.label).join(', ')}?\n\nThis cannot be undone.`)) return
+          if (!window.confirm(`Delete: ${chosen.map((x) => x.label).join(', ')}\n${rangeText}?\n\nThis cannot be undone.`)) return
           setBusy(true); setErr(null); setMsg(null)
           if (pick.incidents) {
-            const { data: files } = await supabase.from('incident_attachments').select('storage_path')
-            const paths = (files ?? []).map((f: any) => f.storage_path).filter(Boolean)
+            const { data: files } = await supabase.from('incident_attachments').select('storage_path, incidents(created_at)')
+            const day = (ts: string) => new Date(ts).toLocaleDateString('en-CA', { timeZone: 'Africa/Cairo' })
+            const paths = (files ?? []).filter((f: any) => { const d = day(f.incidents?.created_at); return (!from || d >= from) && (!to || d <= to) })
+              .map((f: any) => f.storage_path).filter(Boolean)
             for (let i = 0; i < paths.length; i += 100) await supabase.storage.from('evidence').remove(paths.slice(i, i + 100))
           }
-          const { error } = await supabase.rpc('reset_selected', { confirm: 'RESET', parts: chosen.map((x) => x.k) })
+          const { error } = await supabase.rpc('reset_selected', { confirm: 'RESET', parts: chosen.map((x) => x.k), p_from: from || null, p_to: to || null })
           setBusy(false)
-          if (error) setErr(error.message); else { setMsg(`Deleted: ${chosen.map((x) => x.label).join(', ')}.`); setText(''); setPick({}) }
+          if (error) setErr(error.message); else { setMsg(`Deleted ${chosen.map((x) => x.label).join(', ')} ${rangeText}.`); setText(''); setPick({}) }
         }}>{busy ? 'Deleting…' : all ? 'Delete everything selected' : chosen.length ? `Delete ${chosen.length} selected` : 'Choose what to delete'}</button>
       </div>
       <div className="mt-3"><ErrorBox error={err} />{msg && <Success>{msg}</Success>}</div>
