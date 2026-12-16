@@ -174,6 +174,9 @@ function ResolvedReport({ userId, workDate, shift, rep, target, onSubmitted, onD
     <div className="space-y-4">
       <p className="text-sm text-slate-500 text-center">Press <b>+</b> every time you resolve a chat.{target ? ` Daily target: ${target}.` : ''}</p>
       <Counter big value={count} onChange={change} />
+      <div className="rounded-lg bg-amber-50 border border-amber-200 text-amber-800 text-xs px-3 py-2 text-center">
+        <b>Note:</b> only count chats you actually <b>replied to</b>. If you resolved an <b>empty chat</b> or a chat you <b>didn't reply to</b>, don't add it.
+      </div>
       {rep ? (
         <>
           <p className="text-xs text-center text-slate-400">{saving ? 'Saving…' : 'Saved automatically'}{rep.edited_at && ` · last change ${fmtTime(rep.edited_at)}`}</p>
