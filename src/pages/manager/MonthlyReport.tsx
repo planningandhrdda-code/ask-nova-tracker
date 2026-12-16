@@ -16,7 +16,7 @@ export default function MonthlyReport() {
   const all = assistants.map((a) => ({ a, s: statsFor(data, a.id) }))
   const top = [...all].sort((x, y) => y.s.responded - x.s.responded).slice(0, 10)
   const label = new Date(data.from).toLocaleDateString('en-GB', { month: 'long', year: 'numeric' })
-  const rows = all.map(({ a, s }) => ({ Assistant: a.full_name, Supervisor: people[a.discussion_supervisor_id ?? '']?.full_name ?? '', "Students' rating": s.evaluation?.student_rating ?? '', 'Resolved chats': s.resolved,
+  const rows = all.map(({ a, s }) => ({ Assistant: a.full_name, Supervisor: people[a.discussion_supervisor_id ?? '']?.full_name ?? '', "Students' rating": s.studentRating ?? '', 'Ednuva resolved': s.ednuva?.resolved ?? '', 'Resolved chats': s.resolved,
     'Shifts/week': s.shiftsPerWeek, 'Quality (1-5)': s.quality || '', Discussions: s.discussion, 'Lessons watched': s.lessonsWatched,
     'Student support': s.evaluation?.student_support ?? '', 'Overall performance': s.evaluation?.overall_performance ?? '', 'Supervisor responsiveness': s.evaluation?.supervisor_responsiveness ?? '',
     'Discussion participation': s.evaluation?.discussion_participation ?? '', Weaknesses: s.evaluation?.weaknesses ?? '', 'Extra work': s.evaluation?.extra_work ?? '' }))
@@ -37,7 +37,7 @@ export default function MonthlyReport() {
           <div className="grid grid-cols-3 gap-4 mt-8 max-w-xl mx-auto">
             <div><div className="text-3xl font-bold">{assistants.length}</div><div className="text-xs text-slate-500">Assistants</div></div>
             <div><div className="text-3xl font-bold">{all.reduce((n, x) => n + x.s.responded, 0).toLocaleString()}</div><div className="text-xs text-slate-500">Resolved chats</div></div>
-            <div><div className="text-3xl font-bold">{(() => { const r = all.map((x) => Number(x.s.evaluation?.student_rating)).filter((v) => v > 0); return r.length ? (r.reduce((a, b) => a + b, 0) / r.length).toFixed(2) : '—' })()}</div><div className="text-xs text-slate-500">Avg students' rating</div></div>
+            <div><div className="text-3xl font-bold">{(() => { const r = all.map((x) => Number(x.s.studentRating)).filter((v) => v > 0); return r.length ? (r.reduce((a, b) => a + b, 0) / r.length).toFixed(2) : '—' })()}</div><div className="text-xs text-slate-500">Avg students' rating</div></div>
           </div>
         </section>
         <section className="card p-6 print:break-after-page print:shadow-none">
@@ -49,7 +49,7 @@ export default function MonthlyReport() {
           <section key={a.id} className="card p-6 print:break-after-page print:shadow-none">
             <div className="flex justify-between items-start"><h2 className="text-xl font-bold">{a.full_name}</h2><span className="text-sm text-brand-700">Supervisor: {people[a.discussion_supervisor_id ?? '']?.full_name ?? '—'}</span></div>
             <div className="grid grid-cols-2 md:grid-cols-5 gap-3 my-4">
-              {[["Students' rating", s.evaluation?.student_rating ?? '—'], ['Resolved chats', s.resolved], ['Shifts / week', s.shiftsPerWeek], ['Quality (1-5)', s.quality || '—']].map(([l, v]) => (
+              {[["Students' rating", s.studentRating ?? '—'], ['Resolved chats', s.resolved], ...(s.ednuva ? [['Ednuva resolved', s.ednuva.resolved]] : []), ['Shifts / week', s.shiftsPerWeek], ['Quality (1-5)', s.quality || '—']].map(([l, v]) => (
                 <div key={l as string} className="rounded-lg bg-brand-50 p-3 text-center"><div className="text-xs font-semibold">{l}</div><div className="text-lg font-bold">{v}</div></div>))}
             </div>
             <div className="text-sm text-slate-500 mb-3">Discussions attended: {s.discussion} · Lessons watched: {s.lessonsWatched}</div>

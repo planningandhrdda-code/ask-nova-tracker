@@ -1,17 +1,19 @@
 import { supabase } from './supabase'
 import { addDays, monthEnd, monthStart } from './time'
 import { avg, pct } from './ui'
+import { ednuvaFor } from './ednuva'
 
 export async function loadMonth(month: string) {
   const from = monthStart(month), to = monthEnd(month)
-  const [reps, revs, evals, lessons, disc] = await Promise.all([
+  const [reps, revs, evals, lessons, disc, ednuva] = await Promise.all([
     supabase.from('assistant_daily_reports').select('assistant_id, work_date, chats_resolved').gte('work_date', from).lte('work_date', to).limit(10000),
     supabase.from('chat_reviews').select('accuracy, clarity, tone, supervision_records(assistant_id)').gte('created_at', from).lt('created_at', addDays(to, 1)).limit(10000),
     supabase.from('monthly_evaluations').select('*').eq('month', from),
     supabase.from('lessons').select('id, lesson_views(user_id)').gte('released_on', from).lte('released_on', to),
     supabase.from('discussion_attendance').select('assistant_id, attended, participation, discussion_sessions!inner(held_at)').gte('discussion_sessions.held_at', from).lt('discussion_sessions.held_at', addDays(to, 1)),
+    ednuvaFor(from, to),
   ])
-  return { from, to, reps: reps.data ?? [], revs: revs.data ?? [], evals: evals.data ?? [], lessons: lessons.data ?? [], disc: disc.data ?? [] }
+  return { from, to, reps: reps.data ?? [], revs: revs.data ?? [], evals: evals.data ?? [], lessons: lessons.data ?? [], disc: disc.data ?? [], ednuva }
 }
 
 export type MonthData = Awaited<ReturnType<typeof loadMonth>>
@@ -33,5 +35,8 @@ export function statsFor(m: MonthData, id: string) {
     lessonsWatched: m.lessons.length ? `${m.lessons.filter((l: any) => l.lesson_views.some((v: any) => v.user_id === id)).length}/${m.lessons.length}` : '—',
     lessonsPct: pct(m.lessons.filter((l: any) => l.lesson_views.some((v: any) => v.user_id === id)).length, m.lessons.length),
     evaluation: m.evals.find((e: any) => e.assistant_id === id),
+    ednuva: m.ednuva.by[id] ?? null,
+    /** Students' rating: from Ednuva imports when there are any, else what the supervisor typed. */
+    studentRating: (m.ednuva.by[id]?.rating ?? m.evals.find((e: any) => e.assistant_id === id)?.student_rating ?? null) as number | null,
   }
 }

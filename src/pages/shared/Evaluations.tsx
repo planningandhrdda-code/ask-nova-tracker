@@ -46,7 +46,7 @@ function EvalCard({ a, month, stats, supName, onSaved }: any) {
       <div className="grid grid-cols-3 md:grid-cols-7 gap-3 text-sm">
         <Mini label="Resolved chats" value={stats.resolved} /><Mini label="Shifts/week" value={stats.shiftsPerWeek} />
         <Mini label="Quality (1-5)" value={stats.quality || '—'} /><Mini label="Discussions" value={stats.discussion} /><Mini label="Lessons watched" value={stats.lessonsWatched} />
-        <Mini label="Students' rating" value={e.student_rating ?? '—'} />
+        <Mini label={stats.ednuva?.rating != null ? "Students' rating (Ednuva)" : "Students' rating"} value={stats.studentRating ?? '—'} />
       </div>
       {open && (
         <form className="mt-4 space-y-3" onSubmit={async (ev) => {
@@ -55,7 +55,9 @@ function EvalCard({ a, month, stats, supName, onSaved }: any) {
           const { error } = await supabase.from('monthly_evaluations').upsert(row, { onConflict: 'assistant_id,month' })
           if (error) setErr(error.message); else { setOpen(false); onSaved() }
         }}>
-          <Field label="Students' rating (1–5, from the Support Chat Dashboard)"><input className="input !w-32" type="number" step="0.01" min={1} max={5} value={v.student_rating} onChange={(x) => setV({ ...v, student_rating: x.target.value })} /></Field>
+          {stats.ednuva?.rating != null
+            ? <p className="text-sm text-slate-500">Students' rating comes automatically from the Ednuva import: <b>{stats.ednuva.rating}</b></p>
+            : <Field label="Students' rating (1–5, from the Support Chat Dashboard)" hint="Filled automatically once the manager imports Ednuva KPIs for this month."><input className="input !w-32" type="number" step="0.01" min={1} max={5} value={v.student_rating} onChange={(x) => setV({ ...v, student_rating: x.target.value })} /></Field>}
           <div className="grid md:grid-cols-2 gap-3">{FIELDS.map(([k, label]) => <Field key={k} label={label}><textarea className="input" rows={2} value={v[k]} onChange={(x) => setV({ ...v, [k]: x.target.value })} /></Field>)}</div>
           <ErrorBox error={err} />
           <button className="btn-primary">Save evaluation</button>

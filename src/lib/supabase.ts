@@ -19,6 +19,7 @@ export interface Profile {
   daily_resolved_target: number | null
   active: boolean
   joined_on: string
+  ednuva_name?: string | null
 }
 
 export async function must<T>(p: PromiseLike<{ data: T; error: any }>): Promise<T> {
