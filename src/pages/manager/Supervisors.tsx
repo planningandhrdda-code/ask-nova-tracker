@@ -4,6 +4,7 @@ import { byId, useLoad, useTeam } from '../../lib/hooks'
 import { Badge, Card, Empty, ErrorBox, Field, Loading, Modal, PageHeader, Rating, Success, avg, pct, shiftBadge } from '../../lib/ui'
 import { addDays, currentShift, fmtDate, fmtDateTime, fmtTime, minutesSince, todayCairo, weekStart } from '../../lib/time'
 import { exportExcel } from '../../lib/export'
+import { isCovered, reviewsNeeded } from '../../lib/coverage'
 
 const SHIFT_HOURS = { morning: 9, night: 7 }
 const shiftStartUtc = (d: string, sh: string) => new Date(`${d}T${sh === 'night' ? '20:00' : '09:00'}:00+02:00`)
@@ -20,7 +21,7 @@ export default function Supervisors() {
 
   const { data, loading, reload } = useLoad(async () => {
     const cur = currentShift()
-    const [ss, sched, att, reps, spots, settings, live] = await Promise.all([
+    const [ss, sched, att, reps, spots, settings, live, asg, lc] = await Promise.all([
       supabase.from('supervisor_shifts').select('*, supervisor_updates(*), supervision_records(*, chat_reviews(*))').gte('work_date', from).lte('work_date', to).order('work_date', { ascending: false }),
       supabase.from('schedule_entries').select('user_id, work_date, shift').gte('work_date', from).lte('work_date', to).neq('shift', 'off'),
       supabase.from('attendance').select('user_id, work_date, shift').gte('work_date', from).lte('work_date', to),
@@ -28,8 +29,10 @@ export default function Supervisors() {
       supabase.from('spot_checks').select('*').gte('sent_at', from).order('sent_at', { ascending: false }),
       supabase.from('app_settings').select('*').single(),
       supabase.from('supervisor_shifts').select('*, supervisor_updates(*), supervision_records(*, chat_reviews(*))').eq('work_date', cur.work_date).eq('shift', cur.shift).is('final_submitted_at', null),
+      supabase.from('shift_assignments').select('work_date, shift, assistant_id, supervisor_id').gte('work_date', from).lte('work_date', to),
+      supabase.from('live_counts').select('assistant_id, work_date, shift, chats_resolved').gte('work_date', from).lte('work_date', to),
     ])
-    return { ss: ss.data ?? [], sched: sched.data ?? [], att: att.data ?? [], reps: reps.data ?? [], spots: spots.data ?? [], settings: settings.data, live: live.data ?? [] }
+    return { ss: ss.data ?? [], sched: sched.data ?? [], att: att.data ?? [], reps: reps.data ?? [], spots: spots.data ?? [], settings: settings.data, live: live.data ?? [], asg: asg.data ?? [], lc: lc.data ?? [] }
   }, [from, to])
 
   if (loading || team.loading || !data) return <Loading />
@@ -37,8 +40,16 @@ export default function Supervisors() {
   const supervisors = (team.data ?? []).filter((p) => p.role === 'supervisor')
 
   const shiftStats = (s: any) => {
-    const onShift = new Set([...data.sched, ...data.att].filter((x: any) => x.work_date === s.work_date && x.shift === s.shift && people[x.user_id]?.role === 'assistant').map((x: any) => x.user_id))
-    const covered = new Set(s.supervision_records.map((r: any) => r.assistant_id))
+    const same = (x: any) => x.work_date === s.work_date && x.shift === s.shift
+    // The supervisor's assistants: the ones they took in "Split assistants", plus anyone nobody took.
+    const takenBy = (id: string) => data.asg.find((x: any) => same(x) && x.assistant_id === id)?.supervisor_id
+    const onShift = new Set([...data.sched, ...data.att].filter((x: any) => same(x) && people[x.user_id]?.role === 'assistant').map((x: any) => x.user_id)
+      .filter((id: string) => !takenBy(id) || takenBy(id) === s.supervisor_id))
+    const reviewedOf = (id: string) => s.supervision_records.filter((r: any) => r.assistant_id === id).reduce((n: number, r: any) => n + r.chat_reviews.length, 0)
+    const resolvedOf = (id: string) => data.reps.find((x: any) => same(x) && x.assistant_id === id)?.chats_resolved ?? data.lc.find((x: any) => same(x) && x.assistant_id === id)?.chats_resolved
+    // Covered = at least half of the assistant's resolved chats were reviewed.
+    const covered = new Set([...onShift].filter((id) => isCovered(reviewedOf(id), resolvedOf(id))))
+    const reviewedAny = new Set(s.supervision_records.map((r: any) => r.assistant_id))
     const end = shiftEndUtc(s.work_date, s.shift).getTime()
     // While the shift is still running, only the hours that have passed are expected so far.
     const fullMin = SHIFT_HOURS[s.shift as 'morning' | 'night'] * 60
@@ -47,7 +58,7 @@ export default function Supervisors() {
     const lateEntries = s.supervision_records.filter((r: any) => end - new Date(r.created_at).getTime() < 30 * 60000).length
     const chats = s.supervision_records.reduce((n: number, r: any) => n + r.chat_reviews.length, 0)
     // Assistants for whom the supervisor reviewed more resolved chats than the assistant reported (counted once per assistant).
-    const mismatchIds = [...covered].filter((aid: any) => {
+    const mismatchIds = [...reviewedAny].filter((aid: any) => {
       const rep = data.reps.find((x: any) => x.assistant_id === aid && x.work_date === s.work_date && x.shift === s.shift)
       const reviewed = s.supervision_records.filter((y: any) => y.assistant_id === aid).reduce((n: number, y: any) => n + y.chat_reviews.filter((c: any) => c.resolved === true).length, 0)
       return rep && reviewed > rep.chats_resolved
@@ -111,7 +122,7 @@ export default function Supervisors() {
   const metrics = (s: any) => <>
     <Metric label="Shifts / final reports" value={`${s.shifts} / ${s.final}`} bad={s.final < s.shifts} hint="Shifts the supervisor checked in to / shifts closed with the final report. A running shift has no final report yet." />
     <Metric label="Updates (missed)" value={`${s.updates} (${s.missed})`} bad={s.missed > 0} hint="Hourly updates sent (and how many are missing so far). Only hours that already passed are counted." />
-    <Metric label="Coverage" value={`${s.coverage}%`} bad={s.coverage < 80} hint="Of the assistants on the supervisor's shifts, how many were reviewed at least once." />
+    <Metric label="Coverage" value={`${s.coverage}%`} bad={s.coverage < 80} hint="Of the supervisor's assistants, how many had at least 50% of their resolved chats reviewed." />
     <Metric label="Chats reviewed" value={s.chats} hint="Number of chats (Student IDs) the supervisor reviewed and rated." />
     <Metric label="Avg late check-in" value={`${s.avgLate} min`} bad={s.avgLate > 15} hint="On average, how many minutes after the shift start the supervisor checked in." />
     <Metric label="Feedback acknowledged" value={`${s.ack}%`} bad={s.ack < 60} hint="Share of the supervisor's reviews where the assistant pressed Got it to confirm reading the feedback." />
@@ -286,6 +297,9 @@ function ShiftDetails({ s, people, interval, onClose, onDelete }: { s: any; peop
   const taken = (id: string) => data?.asg.find((x: any) => x.assistant_id === id)?.supervisor_id
   const mine = onShift.filter((id) => !taken(id) || taken(id) === sh.supervisor_id)
   const recsFor = (id: string) => sh.supervision_records.filter((r: any) => r.assistant_id === id)
+  const reviewedOf = (id: string) => recsFor(id).reduce((t: number, r: any) => t + r.chat_reviews.length, 0)
+  const resolvedOf = (id: string) => (data?.reps.find((x: any) => x.assistant_id === id) ?? data?.live.find((x: any) => x.assistant_id === id))?.chats_resolved
+  const coveredIds = mine.filter((id) => isCovered(reviewedOf(id), resolvedOf(id)))
   const reviews = sh.supervision_records.flatMap((r: any) => r.chat_reviews.map((c: any) => ({ ...c, assistant: r.assistant_id, ack: r.acknowledged_at })))
     .sort((a: any, b: any) => b.created_at.localeCompare(a.created_at))
   const updates = [...sh.supervisor_updates].sort((a: any, b: any) => b.created_at.localeCompare(a.created_at))
@@ -298,7 +312,7 @@ function ShiftDetails({ s, people, interval, onClose, onDelete }: { s: any; peop
           <Stat2 label="Checked in" value={fmtTime(sh.check_in_at)} />
           <Stat2 label="Updates" value={updates.length} hint={live ? `last ${minutesSince(lastUpd)} min ago` : undefined} bad={live && minutesSince(lastUpd) > interval + 15} />
           <Stat2 label="Chats reviewed" value={reviews.length} />
-          <Stat2 label="Assistants reviewed" value={`${mine.filter((id) => recsFor(id).length).length}/${mine.length}`} bad={mine.some((id) => !recsFor(id).length)} />
+          <Stat2 label="Coverage (50% of chats)" value={`${coveredIds.length}/${mine.length}`} bad={coveredIds.length < mine.length} />
           <Stat2 label="Final report" value={sh.final_submitted_at ? fmtTime(sh.final_submitted_at) : 'Not yet'} />
         </div>
 
@@ -321,7 +335,8 @@ function ShiftDetails({ s, people, interval, onClose, onDelete }: { s: any; peop
                   const reported = data.reps.find((x: any) => x.assistant_id === id)?.chats_resolved
                   return <>{rep?.chats_resolved ?? '—'}{reported != null && rv > reported && <div><Badge tone="red">Mismatch: {rv} reviewed as resolved</Badge></div>}</>
                 })()}</td>
-                <td>{n ? <b>{n}</b> : mine.includes(id) ? <Badge tone="amber">0</Badge> : 0}</td>
+                <td>{mine.includes(id) ? (() => { const need = reviewsNeeded(resolvedOf(id)); const ok = isCovered(n, resolvedOf(id))
+                  return <Badge tone={ok ? 'green' : n ? 'amber' : 'red'}>{n} of {need} needed</Badge> })() : n}</td>
                 <td>{last ? fmtTime(last) : '—'}</td>
                 <td>{rs.length ? `${rs.filter((r: any) => r.acknowledged_at).length}/${rs.length}` : '—'}</td>
               </tr>
