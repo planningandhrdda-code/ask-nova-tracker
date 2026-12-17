@@ -150,6 +150,18 @@ function ResolvedReport({ userId, workDate, shift, rep, target, onSubmitted, onD
 
   // Before submitting, keep the running count on this device so it survives a refresh.
   useEffect(() => { if (!rep) localStorage.setItem(key, String(count)) }, [count, rep, key])
+  // Also share the running count (before submitting) so the manager and supervisors can see it live.
+  const liveTimer = useRef<number | undefined>(undefined)
+  const firstRun = useRef(true)
+  useEffect(() => {
+    if (rep) return
+    if (firstRun.current) { firstRun.current = false; if (count === 0) return }
+    window.clearTimeout(liveTimer.current)
+    liveTimer.current = window.setTimeout(() => {
+      supabase.from('live_counts').upsert({ assistant_id: userId, work_date: workDate, shift, chats_resolved: count, updated_at: new Date().toISOString() }).then(() => {})
+    }, 800)
+    return () => window.clearTimeout(liveTimer.current)
+  }, [count, rep, userId, workDate, shift])
 
   function change(v: number) {
     setCount(v)

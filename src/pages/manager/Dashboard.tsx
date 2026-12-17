@@ -1,17 +1,19 @@
+import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { supabase } from '../../lib/supabase'
 import { byId, useLoad, useTeam } from '../../lib/hooks'
-import { Badge, Card, Empty, Loading, PageHeader, Stat, categoryLabel, shiftBadge } from '../../lib/ui'
-import { currentShift, fmtDate, fmtTime, minutesSince, shiftLive, todayCairo } from '../../lib/time'
+import { Badge, Card, Empty, Loading, Modal, PageHeader, Stat, avg, categoryLabel, shiftBadge } from '../../lib/ui'
+import { currentShift, fmtDate, fmtTime, minutesSince, monthStart, nightEndLabel, shiftLive, todayCairo } from '../../lib/time'
 
 export default function ManagerDashboard() {
   const team = useTeam()
   const people = byId(team.data)
   const cur = currentShift()
   const live = shiftLive()
+  const [details, setDetails] = useState<string | null>(null)
   const { data, loading } = useLoad(async () => {
     const today = todayCairo()
-    const [sched, att, reps, sups, inc, settings, todayReps] = await Promise.all([
+    const [sched, att, reps, sups, inc, settings, todayReps, liveCounts] = await Promise.all([
       supabase.from('schedule_entries').select('*').eq('work_date', cur.work_date).neq('shift', 'off'),
       supabase.from('attendance').select('*').eq('work_date', cur.work_date),
       supabase.from('assistant_daily_reports').select('*').eq('work_date', cur.work_date),
@@ -19,8 +21,9 @@ export default function ManagerDashboard() {
       supabase.from('incidents').select('id, status, severity, type, title, created_at').order('created_at', { ascending: false }).limit(300),
       supabase.from('app_settings').select('*').single(),
       supabase.from('assistant_daily_reports').select('chats_resolved').eq('work_date', today),
+      supabase.from('live_counts').select('*').eq('work_date', cur.work_date),
     ])
-    return { sched: sched.data ?? [], att: att.data ?? [], reps: reps.data ?? [], sups: sups.data ?? [], inc: inc.data ?? [], settings: settings.data, todayReps: todayReps.data ?? [] }
+    return { sched: sched.data ?? [], att: att.data ?? [], reps: reps.data ?? [], sups: sups.data ?? [], inc: inc.data ?? [], settings: settings.data, todayReps: todayReps.data ?? [], live: liveCounts.data ?? [] }
   })
   if (loading || team.loading || !data) return <Loading />
 
@@ -49,11 +52,12 @@ export default function ManagerDashboard() {
         <Stat label="Open incidents" value={unresolved.length} hint={`${data.inc.length} total`} tone={unresolved.some((i: any) => i.severity === 'critical') ? 'bad' : 'default'} />
       </div>
 
+      {details && <ShiftDetails assistantId={details} name={people[details]?.full_name ?? ''} workDate={cur.work_date} shift={cur.shift} people={people} onClose={() => setDetails(null)} />}
       <div className="grid xl:grid-cols-3 gap-6">
         <Card title="Live shift: assistants" className="xl:col-span-2">
           {!onShiftIds.length ? <Empty>No assistants scheduled for this shift.</Empty> : (
             <div className="overflow-x-auto -m-5"><table className="tbl">
-              <thead><tr><th>Assistant</th><th>Category</th><th>Group</th><th>Check-in</th><th>Status</th><th>Supervised</th><th>Report</th></tr></thead>
+              <thead><tr><th>Assistant</th><th>Category</th><th>Group</th><th>Check-in</th><th>Status</th><th>Supervised</th><th>Resolved</th><th></th></tr></thead>
               <tbody>{onShiftIds.map((id) => {
                 const a = data.att.find((x: any) => x.user_id === id && x.shift === cur.shift)
                 const rep = data.reps.find((r: any) => r.assistant_id === id && r.shift === cur.shift)
@@ -64,7 +68,11 @@ export default function ManagerDashboard() {
                   <td>{a ? fmtTime(a.check_in_at) : <Badge tone="red">Not checked in</Badge>}</td>
                   <td>{a && !a.check_out_at ? <Badge tone="green">Working</Badge> : a ? <Badge>Checked out</Badge> : '—'}</td>
                   <td>{supd ? <Badge tone="green">Yes</Badge> : <Badge tone="amber">Not yet</Badge>}</td>
-                  <td>{rep ? <span className="font-semibold">{rep.chats_resolved}</span> : <Badge tone={live ? 'gray' : 'red'}>Missing</Badge>}</td>
+                  <td>{rep ? <span className="font-semibold">{rep.chats_resolved}</span>
+                    : (() => { const lc = data.live.find((x: any) => x.assistant_id === id && x.shift === cur.shift)
+                      return lc ? <span title="Counting now, report not submitted yet"><span className="font-semibold">{lc.chats_resolved}</span> <span className="text-xs text-slate-400">so far</span></span>
+                        : a ? <span className="text-slate-400">0 so far</span> : <Badge tone={live ? 'gray' : 'red'}>Missing</Badge> })()}</td>
+                  <td><button className="text-xs text-brand-700 underline whitespace-nowrap" onClick={() => setDetails(id)}>See details</button></td>
                 </tr>
               })}</tbody></table></div>
           )}
@@ -98,5 +106,67 @@ export default function ManagerDashboard() {
         </Card>
       </div>
     </>
+  )
+}
+
+function ShiftDetails({ assistantId, name, workDate, shift, people, onClose }: { assistantId: string; name: string; workDate: string; shift: string; people: Record<string, any>; onClose: () => void }) {
+  const { data, loading } = useLoad(async () => {
+    const dayStart = new Date(`${workDate}T00:00:00+02:00`).toISOString()
+    const [sched, att, rep, lc, recs, taken, help, inc, month] = await Promise.all([
+      supabase.from('schedule_entries').select('*').eq('user_id', assistantId).eq('work_date', workDate).eq('shift', shift).maybeSingle(),
+      supabase.from('attendance').select('*').eq('user_id', assistantId).eq('work_date', workDate).eq('shift', shift).maybeSingle(),
+      supabase.from('assistant_daily_reports').select('*').eq('assistant_id', assistantId).eq('work_date', workDate).eq('shift', shift).maybeSingle(),
+      supabase.from('live_counts').select('*').eq('assistant_id', assistantId).eq('work_date', workDate).eq('shift', shift).maybeSingle(),
+      supabase.from('supervision_records').select('*, supervisor_shifts!inner(supervisor_id, work_date, shift), chat_reviews(*)').eq('assistant_id', assistantId)
+        .eq('supervisor_shifts.work_date', workDate).eq('supervisor_shifts.shift', shift).order('created_at'),
+      supabase.from('shift_assignments').select('supervisor_id').eq('assistant_id', assistantId).eq('work_date', workDate).eq('shift', shift).maybeSingle(),
+      supabase.from('help_requests').select('*').eq('requester_id', assistantId).gte('created_at', dayStart).order('created_at'),
+      supabase.from('incidents').select('id, title, severity, status, created_at').eq('reported_by', assistantId).gte('created_at', dayStart).order('created_at'),
+      supabase.from('assistant_daily_reports').select('chats_resolved').eq('assistant_id', assistantId).gte('work_date', monthStart(workDate)).lte('work_date', workDate),
+    ])
+    return { sched: sched.data, att: att.data, rep: rep.data, lc: lc.data, recs: recs.data ?? [], taken: taken.data, help: help.data ?? [], inc: inc.data ?? [], month: month.data ?? [] }
+  }, [assistantId, workDate, shift])
+  const p = people[assistantId]
+  const reviews = (data?.recs ?? []).flatMap((r: any) => r.chat_reviews.map((c: any) => ({ ...c, sup: r.supervisor_shifts.supervisor_id, ack: r.acknowledged_at, notes: r.notes })))
+  const worked = data?.att ? Math.round(((data.att.check_out_at ? new Date(data.att.check_out_at).getTime() : Date.now()) - new Date(data.att.check_in_at).getTime()) / 60000) : 0
+  const row = (k: string, v: any) => <div className="flex justify-between gap-4 py-1.5 border-b border-slate-100 text-sm"><span className="text-slate-500">{k}</span><span className="text-right">{v}</span></div>
+  return (
+    <Modal open onClose={onClose} title={`${name}: ${shift} shift, ${fmtDate(workDate)}`}>
+      {loading || !data ? <Loading /> : <div className="space-y-5">
+        <div className="text-center rounded-lg bg-emerald-50 py-4">
+          <div className="text-5xl font-bold text-emerald-600 tabular-nums">{data.rep ? data.rep.chats_resolved : data.lc?.chats_resolved ?? 0}</div>
+          <div className="text-sm text-emerald-800 mt-1">resolved chats {data.rep ? <>(report submitted {fmtTime(data.rep.submitted_at)}{data.rep.edited_at ? `, edited ${fmtTime(data.rep.edited_at)}` : ''})</> : data.lc ? <>so far (last + at {fmtTime(data.lc.updated_at)}, report not submitted yet)</> : '(nothing counted yet)'}</div>
+          {p?.daily_resolved_target ? <div className="text-xs text-slate-500 mt-1">Daily target: {p.daily_resolved_target}</div> : null}
+        </div>
+        <div>
+          <h3 className="font-semibold text-sm mb-1">Shift</h3>
+          {row('Schedule', data.sched ? <>{shiftBadge(data.sched.shift)} {data.sched.start_time?.slice(0, 5)}–{data.sched.shift === 'night' ? nightEndLabel(data.sched.end_time) : data.sched.end_time?.slice(0, 5)} {data.sched.approved ? '' : <Badge tone="amber">not approved</Badge>}</> : 'Not scheduled')}
+          {row('Check-in', data.att ? fmtTime(data.att.check_in_at) : <Badge tone="red">Not checked in</Badge>)}
+          {row('Check-out', data.att?.check_out_at ? fmtTime(data.att.check_out_at) : data.att ? <Badge tone="green">Still working</Badge> : '—')}
+          {data.att && row('Time worked', `${Math.floor(worked / 60)}h ${worked % 60}m`)}
+          {row('Supervisor', data.taken ? people[data.taken.supervisor_id]?.full_name : 'Not taken by a supervisor yet')}
+          {row('Report note', data.rep?.notes || '—')}
+          {row('Resolved this month', data.month.reduce((n: number, r: any) => n + r.chats_resolved, 0))}
+        </div>
+        <div>
+          <h3 className="font-semibold text-sm mb-2">Supervisor reviews ({reviews.length} chats{reviews.length ? `, avg accuracy ${avg(reviews.filter((c: any) => c.accuracy).map((c: any) => c.accuracy))}` : ''})</h3>
+          {!reviews.length ? <p className="text-sm text-slate-400">No chats reviewed yet in this shift.</p> : (
+            <div className="overflow-x-auto"><table className="tbl text-xs">
+              <thead><tr><th>Time</th><th>Student ID</th><th>Academic</th><th>Resolved</th><th>Acc.</th><th>Clar.</th><th>Tone</th><th>By</th></tr></thead>
+              <tbody>{reviews.map((c: any) => <tr key={c.id}>
+                <td>{fmtTime(c.created_at)}</td><td>{c.chat_ref}</td><td>{c.is_academic == null ? '—' : c.is_academic ? 'Yes' : 'No'}</td><td>{c.resolved == null ? '—' : c.resolved ? 'Yes' : 'No'}</td>
+                <td>{c.accuracy ?? '—'}</td><td>{c.clarity ?? '—'}</td><td>{c.tone ?? '—'}</td><td>{people[c.sup]?.full_name?.split(' ')[0]}</td>
+              </tr>)}</tbody></table></div>)}
+          {reviews.filter((c: any) => c.comment).map((c: any) => <p key={'c' + c.id} className="text-xs text-slate-600 mt-1"><b>{c.chat_ref}:</b> {c.comment}</p>)}
+          {data.recs.filter((r: any) => r.notes || r.issues).map((r: any) => <p key={'n' + r.id} className="text-xs text-slate-600 mt-1"><b>Supervisor note:</b> {[r.notes, r.issues].filter(Boolean).join(' · ')}</p>)}
+          {data.recs.length > 0 && <p className="text-xs text-slate-400 mt-1">{data.recs.every((r: any) => r.acknowledged_at) ? 'Assistant confirmed reading the feedback ✓' : 'Assistant has not confirmed reading all feedback yet.'}</p>}
+        </div>
+        {(data.help.length > 0 || data.inc.length > 0) && <div>
+          <h3 className="font-semibold text-sm mb-1">Requests & reports today</h3>
+          {data.help.map((h: any) => row(`Help: ${h.category}`, <>{fmtTime(h.created_at)} <Badge tone={h.status === 'done' ? 'green' : 'amber'}>{h.status.replace('_', ' ')}</Badge></>))}
+          {data.inc.map((i: any) => row(`Report: ${i.title}`, <>{fmtTime(i.created_at)} <Badge>{i.status.replace('_', ' ')}</Badge></>))}
+        </div>}
+      </div>}
+    </Modal>
   )
 }
