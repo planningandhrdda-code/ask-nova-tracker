@@ -9,7 +9,7 @@ const NUM: [string, string][] = [
   ['spot_check_response_minutes', 'Spot check answer time (minutes)'], ['min_per_shift', 'Minimum assistants per shift'],
 ]
 const CAP: [string, string][] = [
-  ['morning_capacity', 'Morning'], ['night1_capacity', 'Night until 1 AM'], ['night3_capacity', 'Night until 3 AM'],
+  ['morning_capacity', 'Morning'], ['night1_capacity', 'Night: leave at 1 AM'], ['night3_capacity', 'Night: stay until 3 AM'],
 ]
 const TIMES: [string, string][] = [
   ['morning_online_start', 'Morning start (online)'], ['morning_onground_start', 'Morning start (on-ground)'], ['morning_end', 'Morning end'],
@@ -34,7 +34,7 @@ export default function Settings() {
           <div className="grid md:grid-cols-2 gap-4">{NUM.map(([k, l]) => <Field key={k} label={l}><input className="input" type="number" min={1} value={data[k]} onChange={(e) => set(k, Number(e.target.value))} /></Field>)}</div>
           <div>
             <h3 className="font-semibold text-slate-800">Assistants per shift (every day)</h3>
-            <p className="text-xs text-slate-500 mb-2">How many assistants can choose each shift. When a shift is full, assistants can't pick it in My Schedule. 0 = no limit.</p>
+            <p className="text-xs text-slate-500 mb-2">How many assistants can choose each shift. When a shift is full, assistants can't pick it in My Schedule. 0 = no limit. Night: the 1 AM and 3 AM people all work 8 PM – 1 AM; only the 3 AM people work 1 AM – 3 AM.</p>
             <div className="grid md:grid-cols-3 gap-4">{CAP.map(([k, l]) => <Field key={k} label={l}><input className="input" type="number" min={0} value={data[k] ?? 0} onChange={(e) => set(k, Math.max(0, Number(e.target.value)))} /></Field>)}</div>
           </div>
           <div className="grid md:grid-cols-3 gap-4">{TIMES.map(([k, l]) => <Field key={k} label={l}><input className="input" type="time" value={String(data[k]).slice(0, 5)} onChange={(e) => set(k, e.target.value)} /></Field>)}</div>

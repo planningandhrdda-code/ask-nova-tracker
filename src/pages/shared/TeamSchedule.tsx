@@ -131,46 +131,55 @@ export default function TeamSchedule() {
   )
 }
 
-const PLACE_SLOTS = [
-  { k: 'morning', label: 'Morning', bar: 'bg-amber-400' },
-  { k: 'night1', label: 'Night until 1 AM', bar: 'bg-sky-400' },
-  { k: 'night3', label: 'Night until 3 AM', bar: 'bg-indigo-400' },
-]
 const slotOf = (x: any) => x.shift === 'morning' ? 'morning' : x.shift === 'night' ? (x.end_time?.startsWith('01') ? 'night1' : 'night3') : null
 
+// Night: everyone works 8 PM–1 AM (the 1 AM group + the 3 AM group); only the 3 AM group works 1–3 AM.
 export function ShiftPlaces({ dates, cap, entries }: { dates: string[]; cap: Record<string, number>; entries: any[] }) {
-  const slots = PLACE_SLOTS.filter((x) => cap[x.k] > 0)
-  if (!slots.length) return <Card className="mt-6" title="Shift places"><p className="text-sm text-slate-500">Set the number of assistants per shift in Settings to see which days still need people.</p></Card>
+  const hasNight = cap.night1 > 0 || cap.night3 > 0
+  if (!cap.morning && !hasNight) return <Card className="mt-6" title="Shift places"><p className="text-sm text-slate-500">Set the number of assistants per shift in Settings to see which days still need people.</p></Card>
   const n = (d: string, k: string) => entries.filter((x) => x.work_date === d && slotOf(x) === k).length
-  const all = dates.flatMap((d) => slots.map((x) => ({ d, k: x.k, need: Math.max(0, cap[x.k] - n(d, x.k)) })))
-  const open = all.filter((x) => x.need > 0)
-  const full = all.length - open.length
-  const needTotal = open.reduce((t, x) => t + x.need, 0)
+  const short = (d: string, k: string) => cap[k] > 0 ? Math.max(0, cap[k] - n(d, k)) : 0
+  const day = (d: string) => {
+    const rows: { label: string; sub?: string; have: number; c: number; need: number; bar: string }[] = []
+    if (cap.morning > 0) rows.push({ label: 'Morning', have: n(d, 'morning'), c: cap.morning, need: short(d, 'morning'), bar: 'bg-amber-400' })
+    if (hasNight) {
+      const n1 = n(d, 'night1'), n3 = n(d, 'night3')
+      rows.push({ label: 'Night 8 PM – 1 AM', sub: `${n1} leave at 1 AM · ${n3} stay until 3 AM`, have: n1 + n3, c: cap.night1 + cap.night3, need: short(d, 'night1') + short(d, 'night3'), bar: 'bg-sky-400' })
+      if (cap.night3 > 0) rows.push({ label: 'Night 1 AM – 3 AM', have: n3, c: cap.night3, need: short(d, 'night3'), bar: 'bg-indigo-400' })
+    }
+    // Places still needed that day: morning + night (the 1–3 AM people are already part of the night total).
+    const need = short(d, 'morning') + short(d, 'night1') + short(d, 'night3')
+    return { rows, need, shifts: [cap.morning > 0 ? short(d, 'morning') : null, hasNight ? short(d, 'night1') + short(d, 'night3') : null].filter((x) => x !== null) as number[] }
+  }
+  const days = dates.map(day)
+  const needTotal = days.reduce((t, x) => t + x.need, 0)
+  const shifts = days.flatMap((x) => x.shifts)
+  const open = shifts.filter((x) => x > 0).length
   return (
     <Card className="mt-6" title="Shift places (assistants)" actions={<div className="flex gap-2 text-xs">
-      <Badge tone={needTotal ? 'amber' : 'green'}>{needTotal ? `${needTotal} places still needed in ${open.length} shifts` : 'All shifts are full'}</Badge>
-      <Badge tone="green">{full} shifts full</Badge></div>}>
+      <Badge tone={needTotal ? 'amber' : 'green'}>{needTotal ? `${needTotal} places still needed in ${open} shifts` : 'All shifts are full'}</Badge>
+      <Badge tone="green">{shifts.length - open} shifts full</Badge></div>}>
       <div className="grid sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-7 gap-3">
         {dates.map((d, i) => {
-          const dayNeed = slots.reduce((t, x) => t + Math.max(0, cap[x.k] - n(d, x.k)), 0)
+          const { rows, need: dayNeed } = days[i]
           return <div key={d} className={`rounded-xl border p-3 ${dayNeed ? 'border-amber-200 bg-amber-50/40' : 'border-emerald-200 bg-emerald-50/60'}`}>
             <div className="flex items-baseline justify-between mb-2">
               <div><div className="font-semibold text-sm">{WEEK_DAYS[i]}</div><div className="text-xs text-slate-500">{fmtDate(d).split(' ').slice(1).join(' ')}</div></div>
               {dayNeed ? <span className="text-xs font-semibold text-amber-700">needs {dayNeed}</span> : <span className="text-xs font-semibold text-emerald-700">Full ✓</span>}
             </div>
-            <div className="space-y-2">{slots.map((x) => {
-              const have = n(d, x.k), c = cap[x.k], need = Math.max(0, c - have)
-              return <div key={x.k}>
-                <div className="flex justify-between text-xs"><span className="text-slate-600">{x.label}</span>
-                  <span className={need ? (have === 0 ? 'text-rose-600 font-semibold' : 'text-amber-700 font-semibold') : 'text-emerald-700 font-semibold'}>{Math.min(have, c)}/{c}{have > c ? ` (+${have - c})` : ''}</span></div>
-                <div className="h-1.5 rounded-full bg-slate-200 overflow-hidden"><div className={`h-full ${need ? x.bar : 'bg-emerald-500'}`} style={{ width: `${Math.min(100, (have / c) * 100)}%` }} /></div>
-                <div className={`text-[11px] mt-0.5 ${need ? 'text-amber-700' : 'text-emerald-700'}`}>{need ? `Needs ${need} more` : 'Full'}</div>
+            <div className="space-y-2">{rows.map((x) => (
+              <div key={x.label}>
+                <div className="flex justify-between text-xs gap-1"><span className="text-slate-600 whitespace-nowrap">{x.label}</span>
+                  <span className={x.need ? (x.have === 0 ? 'text-rose-600 font-semibold' : 'text-amber-700 font-semibold') : 'text-emerald-700 font-semibold'}>{x.have}/{x.c}</span></div>
+                <div className="h-1.5 rounded-full bg-slate-200 overflow-hidden"><div className={`h-full ${x.need ? x.bar : 'bg-emerald-500'}`} style={{ width: `${Math.min(100, (x.have / x.c) * 100)}%` }} /></div>
+                <div className={`text-[11px] mt-0.5 ${x.need ? 'text-amber-700' : 'text-emerald-700'}`}>{x.need ? `Needs ${x.need} more` : 'Full'}</div>
+                {x.sub && <div className="text-[10px] text-slate-400">{x.sub}</div>}
               </div>
-            })}</div>
+            ))}</div>
           </div>
         })}
       </div>
-      <p className="text-xs text-slate-400 mt-3">Counts all assistants who picked the shift this week (approved or not). Numbers per shift come from Settings → Assistants per shift.</p>
+      <p className="text-xs text-slate-400 mt-3">Night: everyone works 8 PM – 1 AM ({cap.night1} who leave at 1 AM + {cap.night3} who stay); only the {cap.night3} who stay work 1 AM – 3 AM. Counts every assistant who picked the shift this week (approved or not). Numbers come from Settings → Assistants per shift.</p>
     </Card>
   )
 }
