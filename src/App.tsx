@@ -1,3 +1,5 @@
+import { useEffect, useState } from 'react'
+import { supabase } from './lib/supabase'
 import { HashRouter, Navigate, Route, Routes } from 'react-router-dom'
 import { AuthProvider, useAuth } from './lib/auth'
 import Layout from './components/Layout'
@@ -27,9 +29,29 @@ import Accounts from './pages/manager/Accounts'
 import HelpRequests from './pages/manager/HelpRequests'
 import EdnuvaCompare from './pages/manager/EdnuvaCompare'
 
+// If the app is still loading after a few seconds (usually a broken saved login), offer a way out.
+function SlowLoading() {
+  const [slow, setSlow] = useState(false)
+  useEffect(() => { const t = window.setTimeout(() => setSlow(true), 6000); return () => window.clearTimeout(t) }, [])
+  return <div className="p-10 text-slate-500">
+    <p>Loading…</p>
+    {slow && <div className="mt-4 space-y-3 max-w-md">
+      <p className="text-sm">This is taking longer than usual. Try reloading. If it still doesn't open, sign out and sign in again.</p>
+      <div className="flex gap-2">
+        <button className="btn-primary" onClick={() => window.location.reload()}>Reload</button>
+        <button className="btn-secondary" onClick={async () => {
+          await supabase.auth.signOut({ scope: 'local' }).catch(() => {})
+          Object.keys(localStorage).filter((k) => k.startsWith('sb-')).forEach((k) => localStorage.removeItem(k))
+          window.location.hash = '#/login'; window.location.reload()
+        }}>Sign out and sign in again</button>
+      </div>
+    </div>}
+  </div>
+}
+
 function Protected() {
   const { session, profile, loading } = useAuth()
-  if (loading) return <div className="p-10 text-slate-400">Loading…</div>
+  if (loading) return <SlowLoading />
   if (!session) return <Navigate to="/login" replace />
   if (!profile) return <div className="p-10 text-slate-500">Your account has no profile yet. Ask the Academic Manager.</div>
   if (!profile.active) return <div className="p-10 text-slate-500">Your account is inactive. Ask the Academic Manager.</div>

@@ -13,17 +13,28 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const seq = useRef(0)
   async function load(s: Session | null, validate = false) {
     const n = ++seq.current
-    if (s && validate) {
-      // A saved login can be cancelled on the server. Check it once so the user goes back to the login page
-      // instead of seeing "Not signed in" errors later.
-      const { error } = await supabase.auth.getUser()
+    try {
+      if (s && validate) {
+        // A saved login can be cancelled on the server (for example after signing out in another tab or
+        // signing in to another account in the same browser). Check it once so the user goes back to the
+        // login page instead of a page that never finishes loading.
+        const { error } = await supabase.auth.getUser()
+        if (n !== seq.current) return
+        if (error && (error.status === 400 || error.status === 401 || error.status === 403)) {
+          await supabase.auth.signOut({ scope: 'local' })
+          if (n === seq.current) { setSession(null); setProfile(null) }
+          return
+        }
+      }
+      let p: Profile | null = null
+      if (s) p = (await supabase.from('profiles').select('*').eq('id', s.user.id).single()).data as Profile
       if (n !== seq.current) return
-      if (error && (error.status === 401 || error.status === 403)) { await supabase.auth.signOut({ scope: 'local' }); return }
+      setSession(s); setProfile(p)
+    } catch {
+      if (n === seq.current) { setSession(null); setProfile(null) }
+    } finally {
+      if (n === seq.current) setLoading(false)
     }
-    let p: Profile | null = null
-    if (s) p = (await supabase.from('profiles').select('*').eq('id', s.user.id).single()).data as Profile
-    if (n !== seq.current) return
-    setSession(s); setProfile(p); setLoading(false)
   }
 
   useEffect(() => {
