@@ -4,7 +4,8 @@ import { useAuth } from '../../lib/auth'
 import { byId, useLoad, useTeam } from '../../lib/hooks'
 import { Badge, Card, Loading, PageHeader, Success, categoryLabel } from '../../lib/ui'
 import { WEEK_DAYS, addDays, fmtDate, todayCairo, weekDates, weekStart, nightEndLabel, nightRule } from '../../lib/time'
-import { exportExcel } from '../../lib/export'
+import jsPDF from 'jspdf'
+import autoTable from 'jspdf-autotable'
 
 const cellStyle: Record<string, string> = { morning: 'bg-amber-100 text-amber-800', night: 'bg-sky-100 text-sky-800', off: 'bg-slate-100 text-slate-500' }
 
@@ -66,8 +67,7 @@ export default function TeamSchedule() {
     setMsg(error ? error.message : 'Approval undone. Everyone can change their days for this week again.'); reload()
   }
   function exportWeek() {
-    exportExcel(`schedule-${dates[0]}`, [{ name: 'Schedule', rows: [...supervisors, ...assistants].map((p) => ({ Name: p.full_name, Role: p.role, Category: categoryLabel(p.category), Group: people[p.discussion_supervisor_id ?? '']?.full_name ?? '',
-      ...Object.fromEntries(dates.map((d, i) => [WEEK_DAYS[i], cell(p.id, d).map((x: any) => x.shift).join(' + ') || '-'])) })) }])
+    exportSchedulePdf(dates, data!.entries, (team.data ?? []).filter((p) => p.active), `Week of ${fmtDate(dates[0])} – ${fmtDate(dates[6])}`)
   }
 
   const renderRow = (p: any) => (
@@ -97,7 +97,7 @@ export default function TeamSchedule() {
         <button className="btn-secondary" onClick={() => setStart(addDays(start, -7))}>← Prev</button>
         <button className="btn-secondary" onClick={() => setStart(weekStart(todayCairo()))}>This week</button>
         <button className="btn-secondary" onClick={() => setStart(addDays(start, 7))}>Next →</button>
-        <button className="btn-secondary" onClick={exportWeek}>Export Excel</button>
+        <button className="btn-secondary" onClick={exportWeek}>Export PDF</button>
         {isManager && pending.length > 0 && <button className="btn-primary" onClick={approveAll}>Approve week ({pending.length})</button>}
         {isManager && data.entries.some((x: any) => x.approved) && <button className="btn-secondary" onClick={undoApproval}>Undo approval</button>}
       </>} />
@@ -209,4 +209,56 @@ export function ShiftPlaces({ dates, cap, entries: all, officeTotal = 0 }: { dat
       <p className="text-xs text-slate-400 mt-3">Morning: the office team ({officeTotal}) works every morning except Friday and is not part of the {cap.morning} online places. Night: everyone works 8 PM – 1 AM ({cap.night1} who leave at 1 AM + {cap.night3} who stay); only the {cap.night3} who stay work 1 AM – 3 AM. Counts every assistant who picked the shift this week (approved or not). Numbers come from Settings → Assistants per shift.</p>
     </Card>
   )
+}
+
+// Weekly schedule as a tidy one-page PDF: one column per day, names grouped by shift.
+export function exportSchedulePdf(dates: string[], entries: any[], team: any[], subtitle: string) {
+  const byId: Record<string, any> = Object.fromEntries(team.map((p) => [p.id, p]))
+  const at = (d: string) => entries.filter((x) => x.work_date === d && byId[x.user_id])
+  const names = (xs: any[]) => xs.map((x) => byId[x.user_id].full_name + (x.approved ? '' : ' *')).sort()
+  const isFull = (x: any) => byId[x.user_id].role === 'assistant' && byId[x.user_id].category === 'on_ground'
+  const isPart = (x: any) => byId[x.user_id].role === 'assistant' && byId[x.user_id].category !== 'on_ground'
+  const isSup = (x: any) => byId[x.user_id].role === 'supervisor'
+  const night1 = (x: any) => x.shift === 'night' && x.end_time?.startsWith('01')
+  const night3 = (x: any) => x.shift === 'night' && !x.end_time?.startsWith('01')
+  const groups: { label: string; sub: string; color: [number, number, number]; pick: (x: any) => boolean }[] = [
+    { label: 'Full time', sub: 'On ground · 10 AM–6 PM', color: [71, 85, 105], pick: (x) => isFull(x) && x.shift === 'morning' && x.work_place !== 'home' },
+    { label: 'Full time', sub: 'From home · 9 AM–6 PM', color: [100, 116, 139], pick: (x) => isFull(x) && x.shift === 'morning' && x.work_place === 'home' },
+    { label: 'Part time', sub: 'Morning online · 9 AM–6 PM', color: [217, 119, 6], pick: (x) => isPart(x) && x.shift === 'morning' },
+    { label: 'Part time', sub: 'Night until 3 AM · 8 PM–3 AM', color: [67, 56, 202], pick: (x) => isPart(x) && night3(x) },
+    { label: 'Part time', sub: 'Night until 1 AM · 8 PM–1 AM', color: [2, 132, 199], pick: (x) => isPart(x) && night1(x) },
+    { label: 'Supervisors', sub: 'Morning', color: [124, 58, 237], pick: (x) => isSup(x) && x.shift === 'morning' },
+    { label: 'Supervisors', sub: 'Night', color: [109, 40, 217], pick: (x) => isSup(x) && x.shift === 'night' },
+  ]
+  const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' })
+  doc.setFont('helvetica', 'bold'); doc.setFontSize(16); doc.setTextColor(30, 41, 59); doc.text('Ask Nova · Weekly Schedule', 10, 13)
+  doc.setFont('helvetica', 'normal'); doc.setFontSize(10); doc.setTextColor(100, 116, 139); doc.text(subtitle, 10, 19)
+  const body = groups.map((g) => [
+    { content: `${g.label}\n${g.sub}`, styles: { fillColor: g.color, textColor: 255, fontStyle: 'bold' as const } },
+    ...dates.map((d) => {
+      const n = names(at(d).filter(g.pick))
+      return { content: n.length ? n.join('\n') : '—', styles: { textColor: n.length ? [30, 41, 59] : [180, 180, 180] } as any }
+    }),
+  ])
+  const totals = [
+    { content: 'Total assistants', styles: { fontStyle: 'bold' as const, fillColor: [241, 245, 249] } as any },
+    ...dates.map((d) => {
+      const xs = at(d).filter((x) => byId[x.user_id].role === 'assistant')
+      const m = xs.filter((x) => x.shift === 'morning').length, n = xs.filter((x) => x.shift === 'night').length
+      return { content: `Morning ${m} · Night ${n}`, styles: { fontStyle: 'bold' as const, fillColor: [241, 245, 249] } as any }
+    }),
+  ]
+  autoTable(doc, {
+    startY: 24, margin: { left: 10, right: 10 },
+    head: [['', ...dates.map((d, i) => `${WEEK_DAYS[i]}\n${fmtDate(d).split(' ').slice(1).join(' ')}`)]],
+    body: [...body, totals],
+    theme: 'grid',
+    styles: { fontSize: 7.5, cellPadding: 1.6, valign: 'top', lineColor: [226, 232, 240], lineWidth: 0.2, overflow: 'linebreak' },
+    headStyles: { fillColor: [30, 41, 59], textColor: 255, halign: 'center', fontSize: 9, fontStyle: 'bold' },
+    columnStyles: { 0: { cellWidth: 42 } },
+    didParseCell: (h) => { if (h.section === 'body' && h.row.index % 2 === 1 && h.column.index > 0 && h.row.index < groups.length) h.cell.styles.fillColor = [248, 250, 252] },
+  })
+  doc.setFontSize(8); doc.setTextColor(100, 116, 139)
+  doc.text('* = not approved yet.  Full time = office team; Part time = online assistants.', 10, (doc as any).lastAutoTable.finalY + 5)
+  doc.save(`schedule-${dates[0]}.pdf`)
 }
