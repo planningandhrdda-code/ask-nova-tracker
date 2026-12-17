@@ -21,9 +21,9 @@ export default function TeamSchedule() {
   const { data, loading, reload } = useLoad(async () => {
     const [e, s] = await Promise.all([
       supabase.from('schedule_entries').select('*').gte('work_date', dates[0]).lte('work_date', dates[6]),
-      supabase.from('app_settings').select('min_per_shift').single(),
+      supabase.from('app_settings').select('min_per_shift, morning_capacity, night1_capacity, night3_capacity').single(),
     ])
-    return { entries: e.data ?? [], min: s.data?.min_per_shift ?? 3 }
+    return { entries: e.data ?? [], min: s.data?.min_per_shift ?? 3, cap: { morning: s.data?.morning_capacity ?? 0, night1: s.data?.night1_capacity ?? 0, night3: s.data?.night3_capacity ?? 0 } as Record<string, number> }
   }, [start])
 
   if (loading || team.loading || !data) return <Loading />
@@ -125,7 +125,52 @@ export default function TeamSchedule() {
         </table></div>
         {isManager && <p className="text-xs text-slate-400 mt-6">Cells with an amber ring are not approved yet. Changing a cell saves and approves it.</p>}
       </Card>
+      <ShiftPlaces dates={dates} cap={data.cap} entries={data.entries.filter((x: any) => isAsst(x.user_id))} />
       <div className="flex gap-2 mt-3 text-xs"><Badge tone="amber">Morning</Badge><Badge tone="blue">Night</Badge><Badge>Off</Badge><span className="text-slate-400">Red count = fewer than {data.min} people on that shift</span></div>
     </>
+  )
+}
+
+const PLACE_SLOTS = [
+  { k: 'morning', label: 'Morning', bar: 'bg-amber-400' },
+  { k: 'night1', label: 'Night until 1 AM', bar: 'bg-sky-400' },
+  { k: 'night3', label: 'Night until 3 AM', bar: 'bg-indigo-400' },
+]
+const slotOf = (x: any) => x.shift === 'morning' ? 'morning' : x.shift === 'night' ? (x.end_time?.startsWith('01') ? 'night1' : 'night3') : null
+
+export function ShiftPlaces({ dates, cap, entries }: { dates: string[]; cap: Record<string, number>; entries: any[] }) {
+  const slots = PLACE_SLOTS.filter((x) => cap[x.k] > 0)
+  if (!slots.length) return <Card className="mt-6" title="Shift places"><p className="text-sm text-slate-500">Set the number of assistants per shift in Settings to see which days still need people.</p></Card>
+  const n = (d: string, k: string) => entries.filter((x) => x.work_date === d && slotOf(x) === k).length
+  const all = dates.flatMap((d) => slots.map((x) => ({ d, k: x.k, need: Math.max(0, cap[x.k] - n(d, x.k)) })))
+  const open = all.filter((x) => x.need > 0)
+  const full = all.length - open.length
+  const needTotal = open.reduce((t, x) => t + x.need, 0)
+  return (
+    <Card className="mt-6" title="Shift places (assistants)" actions={<div className="flex gap-2 text-xs">
+      <Badge tone={needTotal ? 'amber' : 'green'}>{needTotal ? `${needTotal} places still needed in ${open.length} shifts` : 'All shifts are full'}</Badge>
+      <Badge tone="green">{full} shifts full</Badge></div>}>
+      <div className="grid sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-7 gap-3">
+        {dates.map((d, i) => {
+          const dayNeed = slots.reduce((t, x) => t + Math.max(0, cap[x.k] - n(d, x.k)), 0)
+          return <div key={d} className={`rounded-xl border p-3 ${dayNeed ? 'border-amber-200 bg-amber-50/40' : 'border-emerald-200 bg-emerald-50/60'}`}>
+            <div className="flex items-baseline justify-between mb-2">
+              <div><div className="font-semibold text-sm">{WEEK_DAYS[i]}</div><div className="text-xs text-slate-500">{fmtDate(d).split(' ').slice(1).join(' ')}</div></div>
+              {dayNeed ? <span className="text-xs font-semibold text-amber-700">needs {dayNeed}</span> : <span className="text-xs font-semibold text-emerald-700">Full ✓</span>}
+            </div>
+            <div className="space-y-2">{slots.map((x) => {
+              const have = n(d, x.k), c = cap[x.k], need = Math.max(0, c - have)
+              return <div key={x.k}>
+                <div className="flex justify-between text-xs"><span className="text-slate-600">{x.label}</span>
+                  <span className={need ? (have === 0 ? 'text-rose-600 font-semibold' : 'text-amber-700 font-semibold') : 'text-emerald-700 font-semibold'}>{Math.min(have, c)}/{c}{have > c ? ` (+${have - c})` : ''}</span></div>
+                <div className="h-1.5 rounded-full bg-slate-200 overflow-hidden"><div className={`h-full ${need ? x.bar : 'bg-emerald-500'}`} style={{ width: `${Math.min(100, (have / c) * 100)}%` }} /></div>
+                <div className={`text-[11px] mt-0.5 ${need ? 'text-amber-700' : 'text-emerald-700'}`}>{need ? `Needs ${need} more` : 'Full'}</div>
+              </div>
+            })}</div>
+          </div>
+        })}
+      </div>
+      <p className="text-xs text-slate-400 mt-3">Counts all assistants who picked the shift this week (approved or not). Numbers per shift come from Settings → Assistants per shift.</p>
+    </Card>
   )
 }
