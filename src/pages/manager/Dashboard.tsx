@@ -57,7 +57,11 @@ export default function ManagerDashboard() {
         <Card title="Live shift: assistants" className="xl:col-span-2">
           {!onShiftIds.length ? <Empty>No assistants scheduled for this shift.</Empty> : (
             <div className="overflow-x-auto -m-5"><table className="tbl">
-              <thead><tr><th>Assistant</th><th>Category</th><th>Group</th><th>Check-in</th><th>Status</th><th>Supervised</th><th>Resolved</th><th></th></tr></thead>
+              <thead><tr><th>Assistant</th><th>Category</th><th>Group</th><th>Check-in</th><th>Status</th><th>Supervised</th><th className="whitespace-nowrap">Resolved <span className="ml-1 rounded-full bg-emerald-100 text-emerald-700 px-2 py-0.5 normal-case">{onShiftIds.reduce((t, id) => {
+                const r = data.reps.find((x: any) => x.assistant_id === id && x.shift === cur.shift)
+                const lc = data.live.find((x: any) => x.assistant_id === id && x.shift === cur.shift)
+                return t + (r ? r.chats_resolved : lc?.chats_resolved ?? 0)
+              }, 0)} total</span></th><th></th></tr></thead>
               <tbody>{onShiftIds.map((id) => {
                 const a = data.att.find((x: any) => x.user_id === id && x.shift === cur.shift)
                 const rep = data.reps.find((r: any) => r.assistant_id === id && r.shift === cur.shift)
