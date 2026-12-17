@@ -44,6 +44,10 @@ export default function TeamSchedule() {
 
   async function setCell(uid: string, d: string, raw: string) {
     await supabase.from('schedule_entries').delete().eq('user_id', uid).eq('work_date', d)
+    if (raw === 'office' || raw === 'home') {
+      await supabase.from('schedule_entries').insert({ user_id: uid, work_date: d, shift: 'morning', work_place: raw, approved: true, approved_by: profile!.id, start_time: raw === 'office' ? '10:00' : '09:00', end_time: '18:00' })
+      return reload()
+    }
     const nightEnd = raw.endsWith('1') ? '01:00' : '03:00'
     const value = raw.replace(/1$/, '')
     const sh = value === 'both' ? ['morning', 'night'] : value ? [value] : []
@@ -74,13 +78,14 @@ export default function TeamSchedule() {
               {shownDates.map((d) => {
                 const xs = cell(p.id, d)
                 const nightEnd = xs.find((x: any) => x.shift === 'night')?.end_time?.startsWith('01') ? '1' : ''
-                const v = (xs.length === 2 ? 'both' : xs[0]?.shift ?? '') + (xs.some((x: any) => x.shift === 'night') ? nightEnd : '')
+                const isOffice = p.role === 'assistant' && p.category === 'on_ground'
+                const v = isOffice && xs.length === 1 && xs[0].shift === 'morning' ? (xs[0].work_place ?? 'office') : (xs.length === 2 ? 'both' : xs[0]?.shift ?? '') + (xs.some((x: any) => x.shift === 'night') ? nightEnd : '')
                 return <td key={d} className="text-center">
                   {isManager ? (
                     <select className={`rounded-md text-xs px-1 py-1 border-0 ${xs[0] ? cellStyle[xs[0].shift] : 'bg-white text-slate-300'} ${xs.some((x: any) => !x.approved) ? 'ring-2 ring-amber-400' : ''}`} value={v} onChange={(e) => setCell(p.id, d, e.target.value)}>
-                      <option value="">—</option><option value="morning">Morning</option><option value="night">Night → 3</option><option value="night1">Night → 1</option><option value="both">M + N → 3</option><option value="both1">M + N → 1</option><option value="off">Off</option>
+                      <option value="">—</option>{isOffice ? <><option value="office">On ground</option><option value="home">From home</option></> : <option value="morning">Morning</option>}<option value="night">Night → 3</option><option value="night1">Night → 1</option><option value="both">M + N → 3</option><option value="both1">M + N → 1</option><option value="off">Off</option>
                     </select>
-                  ) : xs.length ? xs.map((x: any) => <div key={x.id}><span className={`rounded px-1.5 py-0.5 text-xs ${cellStyle[x.shift]}`}>{x.shift}{x.start_time && x.shift !== 'off' ? ` ${x.start_time.slice(0, 5)}` : ''}{x.shift === 'night' ? `→${nightEndLabel(x.end_time)}` : ''}</span></div>) : <span className="text-slate-300">—</span>}
+                  ) : xs.length ? xs.map((x: any) => <div key={x.id}><span className={`rounded px-1.5 py-0.5 text-xs ${cellStyle[x.shift]}`}>{x.shift}{x.start_time && x.shift !== 'off' ? ` ${x.start_time.slice(0, 5)}` : ''}{x.shift === 'night' ? `→${nightEndLabel(x.end_time)}` : ''}{x.work_place ? (x.work_place === 'home' ? ' · home' : ' · office') : ''}</span></div>) : <span className="text-slate-300">—</span>}
                 </td>
               })}
             </tr>
@@ -125,7 +130,8 @@ export default function TeamSchedule() {
         </table></div>
         {isManager && <p className="text-xs text-slate-400 mt-6">Cells with an amber ring are not approved yet. Changing a cell saves and approves it.</p>}
       </Card>
-      <ShiftPlaces dates={dates} cap={data.cap} entries={data.entries.filter((x: any) => isAsst(x.user_id))} />
+      <ShiftPlaces dates={dates} cap={data.cap} entries={data.entries.filter((x: any) => isAsst(x.user_id)).map((x: any) => ({ ...x, office: people[x.user_id]?.category === 'on_ground' }))}
+        officeTotal={(team.data ?? []).filter((p) => p.role === 'assistant' && p.active && p.category === 'on_ground').length} />
       <div className="flex gap-2 mt-3 text-xs"><Badge tone="amber">Morning</Badge><Badge tone="blue">Night</Badge><Badge>Off</Badge><span className="text-slate-400">Red count = fewer than {data.min} people on that shift</span></div>
     </>
   )
@@ -134,14 +140,21 @@ export default function TeamSchedule() {
 const slotOf = (x: any) => x.shift === 'morning' ? 'morning' : x.shift === 'night' ? (x.end_time?.startsWith('01') ? 'night1' : 'night3') : null
 
 // Night: everyone works 8 PM–1 AM (the 1 AM group + the 3 AM group); only the 3 AM group works 1–3 AM.
-export function ShiftPlaces({ dates, cap, entries }: { dates: string[]; cap: Record<string, number>; entries: any[] }) {
+export function ShiftPlaces({ dates, cap, entries: all, officeTotal = 0 }: { dates: string[]; cap: Record<string, number>; entries: any[]; officeTotal?: number }) {
+  // Places (capacity) are for online assistants; the office team is shown on its own line.
+  const entries = all.filter((x) => !x.office)
+  const officeOn = (d: string) => all.filter((x) => x.office && x.work_date === d && x.shift === 'morning')
   const hasNight = cap.night1 > 0 || cap.night3 > 0
   if (!cap.morning && !hasNight) return <Card className="mt-6" title="Shift places"><p className="text-sm text-slate-500">Set the number of assistants per shift in Settings to see which days still need people.</p></Card>
   const n = (d: string, k: string) => entries.filter((x) => x.work_date === d && slotOf(x) === k).length
   const short = (d: string, k: string) => cap[k] > 0 ? Math.max(0, cap[k] - n(d, k)) : 0
   const day = (d: string) => {
-    const rows: { label: string; sub?: string; have: number; c: number; need: number; bar: string }[] = []
-    if (cap.morning > 0) rows.push({ label: 'Morning', have: n(d, 'morning'), c: cap.morning, need: short(d, 'morning'), bar: 'bg-amber-400' })
+    const rows: { label: string; sub?: string; have: number; c: number; need: number; bar: string; info?: boolean }[] = []
+    if (officeTotal > 0 && !(dates.indexOf(d) === 6 && !officeOn(d).length)) {
+      const o = officeOn(d), home = o.filter((x) => x.work_place === 'home').length
+      rows.push({ label: 'Morning – office team', sub: `${o.length - home} on ground · ${home} from home`, have: o.length, c: officeTotal, need: Math.max(0, officeTotal - o.length), bar: 'bg-slate-400', info: true })
+    }
+    if (cap.morning > 0) rows.push({ label: 'Morning – online', have: n(d, 'morning'), c: cap.morning, need: short(d, 'morning'), bar: 'bg-amber-400' })
     if (hasNight) {
       const n1 = n(d, 'night1'), n3 = n(d, 'night3')
       rows.push({ label: 'Night 8 PM – 1 AM', sub: `${n1} leave at 1 AM · ${n3} stay until 3 AM`, have: n1 + n3, c: cap.night1 + cap.night3, need: short(d, 'night1') + short(d, 'night3'), bar: 'bg-sky-400' })
@@ -172,14 +185,14 @@ export function ShiftPlaces({ dates, cap, entries }: { dates: string[]; cap: Rec
                 <div className="flex justify-between text-xs gap-1"><span className="text-slate-600 whitespace-nowrap">{x.label}</span>
                   <span className={x.need ? (x.have === 0 ? 'text-rose-600 font-semibold' : 'text-amber-700 font-semibold') : 'text-emerald-700 font-semibold'}>{x.have}/{x.c}</span></div>
                 <div className="h-1.5 rounded-full bg-slate-200 overflow-hidden"><div className={`h-full ${x.need ? x.bar : 'bg-emerald-500'}`} style={{ width: `${Math.min(100, (x.have / x.c) * 100)}%` }} /></div>
-                <div className={`text-[11px] mt-0.5 ${x.need ? 'text-amber-700' : 'text-emerald-700'}`}>{x.need ? `Needs ${x.need} more` : 'Full'}</div>
+                <div className={`text-[11px] mt-0.5 ${x.need ? 'text-amber-700' : 'text-emerald-700'}`}>{x.info ? (x.need ? `${x.need} off` : 'All in') : x.need ? `Needs ${x.need} more` : 'Full'}</div>
                 {x.sub && <div className="text-[10px] text-slate-400">{x.sub}</div>}
               </div>
             ))}</div>
           </div>
         })}
       </div>
-      <p className="text-xs text-slate-400 mt-3">Night: everyone works 8 PM – 1 AM ({cap.night1} who leave at 1 AM + {cap.night3} who stay); only the {cap.night3} who stay work 1 AM – 3 AM. Counts every assistant who picked the shift this week (approved or not). Numbers come from Settings → Assistants per shift.</p>
+      <p className="text-xs text-slate-400 mt-3">Morning: the office team ({officeTotal}) works every morning except Friday and is not part of the {cap.morning} online places. Night: everyone works 8 PM – 1 AM ({cap.night1} who leave at 1 AM + {cap.night3} who stay); only the {cap.night3} who stay work 1 AM – 3 AM. Counts every assistant who picked the shift this week (approved or not). Numbers come from Settings → Assistants per shift.</p>
     </Card>
   )
 }

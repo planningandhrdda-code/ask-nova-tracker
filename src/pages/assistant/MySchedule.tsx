@@ -16,10 +16,17 @@ const OPTIONS = [
   { v: 'night', label: 'Night' },
   { v: 'both', label: 'Morning + Night' },
 ]
+// Office team (on-ground assistants): morning only, at the office or from home.
+const OFFICE_OPTIONS = [
+  { v: 'off', label: 'Off' },
+  { v: 'office', label: 'Morning – on ground' },
+  { v: 'home', label: 'Morning – from home' },
+]
 
 export default function MySchedule() {
   const { profile } = useAuth()
   const me = profile!
+  const office = me.role === 'assistant' && me.category === 'on_ground'
   const [start, setStart] = useState(addDays(weekStart(todayCairo()), 7))
   const dates = weekDates(start)
   const [msg, setMsg] = useState<string | null>(null)
@@ -43,8 +50,11 @@ export default function MySchedule() {
       const rows = (e.data ?? []).filter((x: any) => x.work_date === d)
       const shifts = rows.map((x: any) => x.shift)
       map[d] = shifts.includes('morning') && shifts.includes('night') ? 'both' : shifts[0] ?? ''
+      if (office && map[d] === 'morning') map[d] = rows.find((x: any) => x.shift === 'morning')?.work_place === 'home' ? 'home' : 'office'
       endMap[d] = rows.find((x: any) => x.shift === 'night')?.end_time?.slice(0, 5) ?? '03:00'
     }
+    // Office team works every morning except Friday: start them with that when nothing is saved yet.
+    if (office && !(e.data ?? []).length) dates.forEach((d, i) => { map[d] = i === 6 ? 'off' : 'office' })
     setDraft(map); setEnds(endMap)
     return { entries: e.data ?? [], requests: r.data ?? [], settings: s.data, taken }
   }, [start])
@@ -68,8 +78,8 @@ export default function MySchedule() {
     if ((v === 'night' || v === 'both') && isFull(d, ends[d] === '01:00' ? 'night1' : 'night3'))
       setEnds({ ...ends, [d]: ends[d] === '01:00' ? '03:00' : '01:00' })
   }
-  const hasCaps = me.role === 'assistant' && SLOTS.some((x) => cap[x.k] > 0)
-  const startTime = (sh: string) => sh === 'night' ? '20:00' : me.category === 'on_ground' ? '10:00' : '09:00'
+  const hasCaps = me.role === 'assistant' && !office && SLOTS.some((x) => cap[x.k] > 0)
+  const startTime = (sh: string, place?: string) => sh === 'night' ? '20:00' : place === 'office' || (!place && me.category === 'on_ground') ? '10:00' : '09:00'
 
   async function save() {
     setErr(null); setMsg(null)
@@ -81,6 +91,7 @@ export default function MySchedule() {
     for (const d of dates) {
       const v = draft[d]
       if (!v) continue
+      if (v === 'office' || v === 'home') { rows.push({ user_id: me.id, work_date: d, shift: 'morning', work_place: v, start_time: startTime('morning', v), end_time: '18:00' }); continue }
       const shifts = v === 'both' ? ['morning', 'night'] : [v]
       for (const sh of shifts) rows.push({ user_id: me.id, work_date: d, shift: sh, start_time: sh === 'off' ? null : startTime(sh), end_time: sh === 'night' ? (ends[d] ?? '03:00') : sh === 'morning' ? '18:00' : null })
     }
@@ -115,7 +126,7 @@ export default function MySchedule() {
                 {editable ? (<>
                   <select className="input !px-2" value={draft[d] ?? ''} onChange={(e) => pick(d, e.target.value)}>
                     <option value="">—</option>
-                    {OPTIONS.map((o) => {
+                    {office ? OFFICE_OPTIONS.map((o) => <option key={o.v} value={o.v}>{o.label}</option>) : OPTIONS.map((o) => {
                       const full = (o.v === 'morning' || o.v === 'both') && isFull(d, 'morning') || (o.v === 'night' || o.v === 'both') && nightFull(d)
                       return <option key={o.v} value={o.v} disabled={full && draft[d] !== o.v}>{o.label}{full ? ' (full)' : ''}</option>
                     })}
@@ -129,7 +140,7 @@ export default function MySchedule() {
                   )}
                 </>) : (
                   <div className="space-y-1">
-                    {entries.length ? entries.map((x: any) => <div key={x.id} className="flex items-center gap-1 flex-wrap">{shiftBadge(x.shift)} {x.start_time && <span className="text-xs text-slate-400">{x.start_time.slice(0, 5)}{x.shift === 'night' && ` → ${nightEndLabel(x.end_time)}`}</span>}
+                    {entries.length ? entries.map((x: any) => <div key={x.id} className="flex items-center gap-1 flex-wrap">{shiftBadge(x.shift)} {x.work_place && <Badge tone={x.work_place === 'home' ? 'blue' : 'gray'}>{x.work_place === 'home' ? 'From home' : 'On ground'}</Badge>} {x.start_time && <span className="text-xs text-slate-400">{x.start_time.slice(0, 5)}{x.shift === 'night' && ` → ${nightEndLabel(x.end_time)}`}</span>}
                       {d >= todayCairo() && <button title="Delete this shift (entered by mistake)" className="text-xs text-rose-600 hover:underline" onClick={async () => {
                         if (!window.confirm(`Delete your ${x.shift} shift on ${fmtDate(d)}?`)) return
                         setErr(null); setMsg(null)
@@ -144,7 +155,7 @@ export default function MySchedule() {
           })}
         </div>
         {editable && <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
-          <p className="text-xs text-slate-500">{hasCaps && <>Numbers under each day = places left / total places. Red = full, it can't be chosen. </>}Night shifts: choose to finish at 1 AM or 3 AM. At least one night in every three must end at 3 AM.</p>
+          <p className="text-xs text-slate-500">{office ? <>Office team: you work every morning except Friday. For each day choose <b>on ground</b> (at the office, 10 AM) or <b>from home</b> (9 AM), or Off if you have a day off.</> : <>{hasCaps && <>Numbers under each day = places left / total places. Red = full, it can't be chosen. </>}Night shifts: choose to finish at 1 AM or 3 AM. At least one night in every three must end at 3 AM.</>}</p>
           <button className="btn-primary" onClick={save}>Save schedule</button></div>}
       </Card>
 
