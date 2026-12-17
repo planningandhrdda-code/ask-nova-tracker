@@ -179,6 +179,17 @@ export function ShiftPlaces({ dates, cap, entries: all, officeTotal = 0 }: { dat
     return { rows, need, shifts: [cap.morning > 0 ? short(d, 'morning') : null, hasNight ? short(d, 'night1') + short(d, 'night3') : null].filter((x) => x !== null) as number[] }
   }
   const days = dates.map(day)
+  // Day colour: green = office team 4 + morning online 4 + night 8; yellow = 4 + 2 + 6; red = less.
+  // Friday is the office team's day off, so the office number isn't needed then.
+  const status = (d: string, i: number): 'green' | 'yellow' | 'red' => {
+    const off = officeOn(d).length, m = n(d, 'morning'), ni = n(d, 'night1') + n(d, 'night3')
+    const officeOk = (min: number) => i === 6 || officeTotal === 0 || off >= min
+    if (officeOk(4) && m >= 4 && ni >= 8) return 'green'
+    if (officeOk(4) && m >= 2 && ni >= 6) return 'yellow'
+    return 'red'
+  }
+  const boxStyle = { green: 'border-emerald-300 bg-emerald-50', yellow: 'border-amber-300 bg-amber-50', red: 'border-rose-300 bg-rose-50' }
+  const tagStyle = { green: 'text-emerald-700', yellow: 'text-amber-700', red: 'text-rose-700' }
   const needTotal = days.reduce((t, x) => t + x.need, 0)
   const shifts = days.flatMap((x) => x.shifts)
   const open = shifts.filter((x) => x > 0).length
@@ -189,10 +200,11 @@ export function ShiftPlaces({ dates, cap, entries: all, officeTotal = 0 }: { dat
       <div className="grid sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-7 gap-3">
         {dates.map((d, i) => {
           const { rows, need: dayNeed } = days[i]
-          return <div key={d} className={`rounded-xl border p-3 ${dayNeed ? 'border-amber-200 bg-amber-50/40' : 'border-emerald-200 bg-emerald-50/60'}`}>
+          const st = status(d, i)
+          return <div key={d} className={`rounded-xl border-2 p-3 ${boxStyle[st]}`}>
             <div className="flex items-baseline justify-between mb-2">
               <div><div className="font-semibold text-sm">{WEEK_DAYS[i]}</div><div className="text-xs text-slate-500">{fmtDate(d).split(' ').slice(1).join(' ')}</div></div>
-              {dayNeed ? <span className="text-xs font-semibold text-amber-700">needs {dayNeed}</span> : <span className="text-xs font-semibold text-emerald-700">Full ✓</span>}
+              <span className={`text-xs font-semibold ${tagStyle[st]}`}>{dayNeed ? `needs ${dayNeed}` : 'Full ✓'}</span>
             </div>
             <div className="space-y-2">{rows.map((x) => (
               <div key={x.label}>
@@ -206,7 +218,13 @@ export function ShiftPlaces({ dates, cap, entries: all, officeTotal = 0 }: { dat
           </div>
         })}
       </div>
-      <p className="text-xs text-slate-400 mt-3">Morning: the office team ({officeTotal}) works every morning except Friday and is not part of the {cap.morning} online places. Night: everyone works 8 PM – 1 AM ({cap.night1} who leave at 1 AM + {cap.night3} who stay); only the {cap.night3} who stay work 1 AM – 3 AM. Counts every assistant who picked the shift this week (approved or not). Numbers come from Settings → Assistants per shift.</p>
+      <div className="flex flex-wrap gap-3 mt-3 text-xs text-slate-600">
+        <span className="flex items-center gap-1"><span className="w-3 h-3 rounded bg-emerald-200 border border-emerald-400" /> 4 office team + 4 morning online + 8 night</span>
+        <span className="flex items-center gap-1"><span className="w-3 h-3 rounded bg-amber-200 border border-amber-400" /> 4 office team + 2 morning online + 6 night</span>
+        <span className="flex items-center gap-1"><span className="w-3 h-3 rounded bg-rose-200 border border-rose-400" /> less than that</span>
+        <span className="text-slate-400">(Friday: office team is off, so only online and night count)</span>
+      </div>
+      <p className="text-xs text-slate-400 mt-2">Morning: the office team ({officeTotal}) works every morning except Friday and is not part of the {cap.morning} online places. Night: everyone works 8 PM – 1 AM ({cap.night1} who leave at 1 AM + {cap.night3} who stay); only the {cap.night3} who stay work 1 AM – 3 AM. Counts every assistant who picked the shift this week (approved or not). Numbers come from Settings → Assistants per shift.</p>
     </Card>
   )
 }
