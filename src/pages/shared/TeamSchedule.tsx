@@ -221,25 +221,34 @@ export function exportSchedulePdf(dates: string[], entries: any[], team: any[], 
   const isSup = (x: any) => byId[x.user_id].role === 'supervisor'
   const night1 = (x: any) => x.shift === 'night' && x.end_time?.startsWith('01')
   const night3 = (x: any) => x.shift === 'night' && !x.end_time?.startsWith('01')
-  const groups: { label: string; sub: string; color: [number, number, number]; pick: (x: any) => boolean }[] = [
+  type G = { label: string; sub: string; color: [number, number, number]; pick: (x: any) => boolean }
+  const supGroups: G[] = [
+    { label: 'Morning supervisors', sub: '9 AM–6 PM', color: [124, 58, 237], pick: (x) => isSup(x) && x.shift === 'morning' },
+    { label: 'Night supervisors', sub: '8 PM–3 AM', color: [91, 33, 182], pick: (x) => isSup(x) && x.shift === 'night' },
+  ]
+  const groups: G[] = [
     { label: 'Full time', sub: 'On ground · 10 AM–6 PM', color: [71, 85, 105], pick: (x) => isFull(x) && x.shift === 'morning' && x.work_place !== 'home' },
     { label: 'Full time', sub: 'From home · 9 AM–6 PM', color: [100, 116, 139], pick: (x) => isFull(x) && x.shift === 'morning' && x.work_place === 'home' },
     { label: 'Part time', sub: 'Morning online · 9 AM–6 PM', color: [217, 119, 6], pick: (x) => isPart(x) && x.shift === 'morning' },
     { label: 'Part time', sub: 'Night until 3 AM · 8 PM–3 AM', color: [67, 56, 202], pick: (x) => isPart(x) && night3(x) },
     { label: 'Part time', sub: 'Night until 1 AM · 8 PM–1 AM', color: [2, 132, 199], pick: (x) => isPart(x) && night1(x) },
-    { label: 'Supervisors', sub: 'Morning', color: [124, 58, 237], pick: (x) => isSup(x) && x.shift === 'morning' },
-    { label: 'Supervisors', sub: 'Night', color: [109, 40, 217], pick: (x) => isSup(x) && x.shift === 'night' },
   ]
   const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' })
   doc.setFont('helvetica', 'bold'); doc.setFontSize(16); doc.setTextColor(30, 41, 59); doc.text('Ask Nova · Weekly Schedule', 10, 13)
   doc.setFont('helvetica', 'normal'); doc.setFontSize(10); doc.setTextColor(100, 116, 139); doc.text(subtitle, 10, 19)
-  const body = groups.map((g) => [
+  const groupRow = (g: G, cellFill?: [number, number, number], bold = false) => [
     { content: `${g.label}\n${g.sub}`, styles: { fillColor: g.color, textColor: 255, fontStyle: 'bold' as const } },
     ...dates.map((d) => {
       const n = names(at(d).filter(g.pick))
-      return { content: n.length ? n.join('\n') : '—', styles: { textColor: n.length ? [30, 41, 59] : [180, 180, 180] } as any }
+      return { content: n.length ? n.join('\n') : '—', styles: { textColor: n.length ? (cellFill ? [76, 29, 149] : [30, 41, 59]) : [180, 180, 180], ...(cellFill ? { fillColor: cellFill } : {}), ...(bold ? { fontStyle: 'bold' } : {}) } as any }
     }),
-  ])
+  ]
+  const section = (text: string, fill: [number, number, number], color: [number, number, number]) =>
+    [{ content: text, colSpan: dates.length + 1, styles: { fillColor: fill, textColor: color, fontStyle: 'bold' as const, fontSize: 8.5, halign: 'left' as const, cellPadding: { top: 1.8, bottom: 1.8, left: 2.5, right: 2 } } }]
+  const supRows = supGroups.map((g) => groupRow(g, [245, 243, 255], true))
+  const asstRows = groups.map((g) => groupRow(g))
+  const body = [section('SUPERVISORS', [221, 214, 254], [76, 29, 149]), ...supRows, section('ASSISTANTS', [226, 232, 240], [30, 41, 59]), ...asstRows]
+  const firstAsst = 2 + supRows.length
   const totals = [
     { content: 'Total assistants', styles: { fontStyle: 'bold' as const, fillColor: [241, 245, 249] } as any },
     ...dates.map((d) => {
@@ -256,7 +265,10 @@ export function exportSchedulePdf(dates: string[], entries: any[], team: any[], 
     styles: { fontSize: 7.5, cellPadding: 1.6, valign: 'top', lineColor: [226, 232, 240], lineWidth: 0.2, overflow: 'linebreak' },
     headStyles: { fillColor: [30, 41, 59], textColor: 255, halign: 'center', fontSize: 9, fontStyle: 'bold' },
     columnStyles: { 0: { cellWidth: 42 } },
-    didParseCell: (h) => { if (h.section === 'body' && h.row.index % 2 === 1 && h.column.index > 0 && h.row.index < groups.length) h.cell.styles.fillColor = [248, 250, 252] },
+    didParseCell: (h) => { const r = h.row.index - firstAsst; if (h.section === 'body' && r >= 0 && r < groups.length && r % 2 === 1 && h.column.index > 0) h.cell.styles.fillColor = [248, 250, 252] },
+    didDrawCell: (h) => { // thicker line under the supervisors block
+      if (h.section === 'body' && h.row.index === supRows.length) { h.doc.setDrawColor(124, 58, 237); h.doc.setLineWidth(0.6); h.doc.line(h.cell.x, h.cell.y + h.cell.height, h.cell.x + h.cell.width, h.cell.y + h.cell.height) }
+    },
   })
   doc.setFontSize(8); doc.setTextColor(100, 116, 139)
   doc.text('* = not approved yet.  Full time = office team; Part time = online assistants.', 10, (doc as any).lastAutoTable.finalY + 5)
