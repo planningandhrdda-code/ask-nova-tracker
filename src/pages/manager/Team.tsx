@@ -17,7 +17,8 @@ export default function Team() {
   const groups = [...['manager', 'supervisor', 'assistant']]
   return (
     <>
-      <PageHeader title="Team" subtitle={`${(team.data ?? []).filter((p) => p.active && p.role === 'assistant').length} active assistants · ${sups.filter((s) => s.active).length} supervisors`}
+      <PageHeader title="Team" subtitle={(() => { const act = (team.data ?? []).filter((p) => p.active && p.role === 'assistant'); const og = act.filter((p) => p.category === 'on_ground').length
+        return `${act.length} active assistants (${og} on ground · ${act.length - og} online) · ${sups.filter((s) => s.active).length} supervisors` })()}
         actions={<>
           <select className="input !w-auto" value={show} onChange={(e) => setShow(e.target.value as any)}><option value="active">Active only</option><option value="all">Include inactive</option></select>
           <button className="btn-primary" onClick={() => setEdit({ role: 'assistant', category: 'online', active: true })}><Plus size={16} /> Add member</button>
