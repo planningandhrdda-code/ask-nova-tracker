@@ -98,7 +98,7 @@ export default function SupervisorShift() {
         <Stat label="Checked in" value={fmtTime(ss.check_in_at)} hint={shiftBadge(shift)} />
         <Stat label="Updates sent" value={data.updates.length} hint={`Last ${sinceLast} min ago`} tone={overdue ? 'bad' : 'default'} />
         <Stat label="Assistants covered (50%)" hint="At least half of their resolved chats reviewed" value={`${mine.filter((id) => supervised.has(id)).length}/${mine.length}`} tone={notSupervised.length ? 'warn' : 'good'} />
-        <Stat label="Chats reviewed" value={chatsReviewed} />
+        <Stat label="Chats reviewed" value={chatsReviewed} hint={`of ${mine.reduce((t: number, id: string) => t + (resolvedOf(id) ?? 0), 0)} resolved by your assistants`} />
         <Stat label="Final report" value={done ? 'Submitted' : 'Pending'} tone={done ? 'good' : 'warn'} />
       </div>
       {overdue && <div className="rounded-lg bg-rose-50 text-rose-700 px-4 py-3 mb-6 flex items-center gap-2"><AlertTriangle size={18} /> Your periodic update is overdue. Send one now.</div>}

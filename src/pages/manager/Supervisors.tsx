@@ -49,6 +49,7 @@ export default function Supervisors() {
     const resolvedOf = (id: string) => data.reps.find((x: any) => same(x) && x.assistant_id === id)?.chats_resolved ?? data.lc.find((x: any) => same(x) && x.assistant_id === id)?.chats_resolved
     // Covered = at least half of the assistant's resolved chats were reviewed.
     const covered = new Set([...onShift].filter((id) => isCovered(reviewedOf(id), resolvedOf(id))))
+    const resolvedTotal = [...onShift].reduce((t: number, id) => t + (resolvedOf(id) ?? 0), 0)
     const reviewedAny = new Set(s.supervision_records.map((r: any) => r.assistant_id))
     const end = shiftEndUtc(s.work_date, s.shift).getTime()
     // While the shift is still running, only the hours that have passed are expected so far.
@@ -68,7 +69,7 @@ export default function Supervisors() {
       onShift: onShift.size, covered: [...covered].filter((id) => onShift.has(id)).length, expected, updates: s.supervisor_updates.length,
       missed: Math.max(0, expected - s.supervisor_updates.length), chats, lateMin: Math.round((new Date(s.check_in_at).getTime() - shiftStartUtc(s.work_date, s.shift).getTime()) / 60000),
       batch: s.supervision_records.length >= 3 && lateEntries / s.supervision_records.length > 0.7,
-      ack: pct(s.supervision_records.filter((r: any) => r.acknowledged_at).length, s.supervision_records.length), inconsistent, mismatchIds,
+      ack: pct(s.supervision_records.filter((r: any) => r.acknowledged_at).length, s.supervision_records.length), inconsistent, mismatchIds, resolvedTotal,
     }
   }
 
@@ -85,7 +86,7 @@ export default function Supervisors() {
       coverage: pct(st.reduce((n, x) => n + x.covered, 0), st.reduce((n, x) => n + x.onShift, 0)),
       onShiftTotal: st.reduce((n, x) => n + x.onShift, 0),
       running: shifts.filter((s: any) => !s.final_submitted_at && data.live.some((l: any) => l.id === s.id)).length,
-      chats: st.reduce((n, x) => n + x.chats, 0), avgLate: avg(st.map((x) => Math.max(0, x.lateMin))),
+      chats: st.reduce((n, x) => n + x.chats, 0), resolvedTotal: st.reduce((n, x) => n + x.resolvedTotal, 0), avgLate: avg(st.map((x) => Math.max(0, x.lateMin))),
       ack: avg(st.map((x) => x.ack)), batch: st.filter((x) => x.batch).length, inconsistent: st.reduce((n, x) => n + x.inconsistent, 0),
       mismatchNames: shifts.flatMap((sh: any, i: number) => st[i].mismatchIds.map((id) => `${people[id]?.full_name ?? '?'} (${fmtDate(sh.work_date)})`)),
       spots: spots.length, spotsOnTime: onTime,
@@ -123,7 +124,7 @@ export default function Supervisors() {
     <Metric label="Shifts / final reports" value={`${s.shifts} / ${s.final}`} bad={s.final < s.shifts} hint="Shifts the supervisor checked in to / shifts closed with the final report. A running shift has no final report yet." />
     <Metric label="Updates (missed)" value={`${s.updates} (${s.missed})`} bad={s.missed > 0} hint="Hourly updates sent (and how many are missing so far). Only hours that already passed are counted." />
     <Metric label="Coverage" value={`${s.coverage}%`} bad={s.coverage < 80} hint="Of the supervisor's assistants, how many had at least 50% of their resolved chats reviewed." />
-    <Metric label="Chats reviewed" value={s.chats} hint="Number of chats (Student IDs) the supervisor reviewed and rated." />
+    <Metric label="Chats reviewed" value={<>{s.chats}<span className="text-xs font-normal text-slate-500"> of {s.resolvedTotal} resolved</span></>} hint="Chats (Student IDs) the supervisor reviewed, out of all the chats their assistants resolved." />
     <Metric label="Avg late check-in" value={`${s.avgLate} min`} bad={s.avgLate > 15} hint="On average, how many minutes after the shift start the supervisor checked in." />
     <Metric label="Feedback acknowledged" value={`${s.ack}%`} bad={s.ack < 60} hint="Share of the supervisor's reviews where the assistant pressed Got it to confirm reading the feedback." />
     <Metric label="Spot checks on time" value={`${s.spotsOnTime}/${s.spots}`} bad={s.spotsOnTime < s.spots} hint="Surprise checks you sent with Send spot check that were answered before the deadline / checks sent." />
@@ -150,7 +151,7 @@ export default function Supervisors() {
               <div>
                 <div className="flex items-center gap-2"><span className="relative flex h-3 w-3"><span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" /><span className="relative inline-flex rounded-full h-3 w-3 bg-emerald-500" /></span>
                   <h2 className="text-lg font-bold">{s.sup.full_name}</h2><Badge tone="green">On shift now</Badge>{shiftBadge(ls.shift)}</div>
-                <div className="text-sm text-slate-600 mt-1">Checked in {fmtTime(ls.check_in_at)} · {ls.supervisor_updates.length} updates · {ls.supervision_records.reduce((n: number, r: any) => n + r.chat_reviews.length, 0)} chats reviewed this shift · last update {ls.supervisor_updates.length ? `${minutesSince([...ls.supervisor_updates].map((u: any) => u.created_at).sort().pop())} min ago` : 'none yet'}</div>
+                <div className="text-sm text-slate-600 mt-1">Checked in {fmtTime(ls.check_in_at)} · {ls.supervisor_updates.length} updates · {ls.supervision_records.reduce((n: number, r: any) => n + r.chat_reviews.length, 0)} of {shiftStats(ls).resolvedTotal} resolved chats reviewed this shift · last update {ls.supervisor_updates.length ? `${minutesSince([...ls.supervisor_updates].map((u: any) => u.created_at).sort().pop())} min ago` : 'none yet'}</div>
               </div>
               <div className="flex gap-2">
                 <button className="btn-primary" onClick={() => setDetail(ls)}>See details for live shift</button>
@@ -186,7 +187,7 @@ export default function Supervisors() {
               return <tr key={s.id} className="hover:bg-slate-50 cursor-pointer" onClick={() => setDetail(s)}>
                 <td className="font-semibold whitespace-nowrap text-brand-700">{people[s.supervisor_id]?.full_name}</td><td className="whitespace-nowrap">{fmtDate(s.work_date)}</td><td>{shiftBadge(s.shift)}</td>
                 <td>{fmtTime(s.check_in_at)} {x.lateMin > 15 && <Badge tone="amber">+{x.lateMin}m</Badge>}</td>
-                <td>{x.updates}/{x.expected}</td><td>{x.covered}/{x.onShift}</td><td>{x.chats}</td><td>{x.ack}%</td>
+                <td>{x.updates}/{x.expected}</td><td>{x.covered}/{x.onShift}</td><td className="whitespace-nowrap">{x.chats} <span className="text-xs text-slate-400">of {x.resolvedTotal}</span></td><td>{x.ack}%</td>
                 <td className="space-x-1">{x.batch && <Badge tone="red">Batch entry</Badge>}{x.inconsistent > 0 && <Badge tone="red">Mismatch: {x.mismatchIds.map((id) => people[id]?.full_name?.split(' ')[0]).join(', ')}</Badge>}{x.missed > 0 && <Badge tone="amber">{x.missed} missed</Badge>}</td>
                 <td>{s.final_submitted_at ? <Badge tone="green">{fmtTime(s.final_submitted_at)}</Badge> : liveBySup[s.supervisor_id]?.id === s.id ? <Badge tone="blue">Live</Badge> : <Badge tone="red">Missing</Badge>}</td>
                 <td className="whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
@@ -311,7 +312,7 @@ function ShiftDetails({ s, people, interval, onClose, onDelete }: { s: any; peop
         <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
           <Stat2 label="Checked in" value={fmtTime(sh.check_in_at)} />
           <Stat2 label="Updates" value={updates.length} hint={live ? `last ${minutesSince(lastUpd)} min ago` : undefined} bad={live && minutesSince(lastUpd) > interval + 15} />
-          <Stat2 label="Chats reviewed" value={reviews.length} />
+          <Stat2 label="Chats reviewed" value={reviews.length} hint={`of ${mine.reduce((t, id) => t + (resolvedOf(id) ?? 0), 0)} resolved`} />
           <Stat2 label="Coverage (50% of chats)" value={`${coveredIds.length}/${mine.length}`} bad={coveredIds.length < mine.length} />
           <Stat2 label="Final report" value={sh.final_submitted_at ? fmtTime(sh.final_submitted_at) : 'Not yet'} />
         </div>
