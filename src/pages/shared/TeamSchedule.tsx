@@ -132,6 +132,20 @@ export default function TeamSchedule() {
       </Card>
       <ShiftPlaces dates={dates} cap={data.cap} entries={data.entries.filter((x: any) => isAsst(x.user_id)).map((x: any) => ({ ...x, office: people[x.user_id]?.category === 'on_ground' }))}
         officeTotal={(team.data ?? []).filter((p) => p.role === 'assistant' && p.active && p.category === 'on_ground').length} />
+      {(() => {
+        const MIN_SHIFTS = 3
+        const all = (team.data ?? []).filter((p) => p.role === 'assistant' && p.active)
+        const n = (id: string) => data.entries.filter((x: any) => x.user_id === id && x.shift !== 'off').length
+        const low = all.map((p) => ({ p, k: n(p.id) })).filter((x) => x.k < MIN_SHIFTS).sort((a, b) => a.k - b.k)
+        return low.length ? (
+          <div className="mt-4 rounded-xl border border-rose-200 bg-rose-50 p-4">
+            <div className="font-semibold text-rose-700 text-sm mb-2">⚠ {low.length} assistant{low.length > 1 ? 's' : ''} chose fewer than {MIN_SHIFTS} shifts this week</div>
+            <div className="flex flex-wrap gap-2">{low.map(({ p, k }) => (
+              <span key={p.id} className="rounded-full bg-white border border-rose-200 px-3 py-1 text-xs"><b>{p.full_name}</b> <span className={k === 0 ? 'text-rose-600' : 'text-amber-700'}>{k === 0 ? 'no shifts' : `${k} shift${k > 1 ? 's' : ''}`}</span></span>
+            ))}</div>
+          </div>
+        ) : <div className="mt-4 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-700">✓ Every assistant chose at least {MIN_SHIFTS} shifts this week.</div>
+      })()}
       <div className="flex gap-2 mt-3 text-xs"><Badge tone="amber">Morning</Badge><Badge tone="blue">Night</Badge><Badge>Off</Badge><span className="text-slate-400">Red count = fewer than {data.min} people on that shift</span></div>
     </>
   )

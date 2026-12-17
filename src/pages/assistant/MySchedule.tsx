@@ -157,6 +157,10 @@ export default function MySchedule() {
         {editable && <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
           <p className="text-xs text-slate-500">{office ? <>Office team: you work every morning except Friday. For each day choose <b>on ground</b> (at the office, 10 AM) or <b>from home</b> (9 AM), or Off if you have a day off.</> : <>{hasCaps && <>Numbers under each day = places left / total places. Red = full, it can't be chosen. </>}Night shifts: choose to finish at 1 AM or 3 AM. At least one night in every three must end at 3 AM.</>}</p>
           <button className="btn-primary" onClick={save}>Save schedule</button></div>}
+        {me.role === 'assistant' && (() => {
+          const k = editable ? dates.reduce((t, d) => t + (draft[d] === 'both' ? 2 : draft[d] && draft[d] !== 'off' ? 1 : 0), 0) : data.entries.filter((x: any) => x.shift !== 'off').length
+          return k < 3 ? <div className="mt-3 rounded-lg bg-rose-50 border border-rose-200 text-rose-700 text-sm px-3 py-2">⚠ You chose {k} shift{k === 1 ? '' : 's'} this week. Please choose at least 3 shifts.</div> : null
+        })()}
       </Card>
 
       <Card title="My change requests" className="mt-6">
