@@ -166,13 +166,13 @@ export function ShiftPlaces({ dates, cap, entries: all, officeTotal = 0 }: { dat
     const rows: { label: string; sub?: string; have: number; c: number; need: number; bar: string; info?: boolean }[] = []
     if (officeTotal > 0 && !(dates.indexOf(d) === 6 && !officeOn(d).length)) {
       const o = officeOn(d), home = o.filter((x) => x.work_place === 'home').length
-      rows.push({ label: 'Morning – office team', sub: `${o.length - home} on ground · ${home} from home`, have: o.length, c: officeTotal, need: Math.max(0, officeTotal - o.length), bar: 'bg-slate-400', info: true })
+      rows.push({ label: 'Office team', sub: `${o.length - home} on ground · ${home} home`, have: o.length, c: officeTotal, need: Math.max(0, officeTotal - o.length), bar: 'bg-slate-400', info: true })
     }
-    if (cap.morning > 0) rows.push({ label: 'Morning – online', have: n(d, 'morning'), c: cap.morning, need: short(d, 'morning'), bar: 'bg-amber-400' })
+    if (cap.morning > 0) rows.push({ label: 'Online morning', have: n(d, 'morning'), c: cap.morning, need: short(d, 'morning'), bar: 'bg-amber-400' })
     if (hasNight) {
       const n1 = n(d, 'night1'), n3 = n(d, 'night3')
-      rows.push({ label: 'Night 8 PM – 1 AM', sub: `${n1} leave at 1 AM · ${n3} stay until 3 AM`, have: n1 + n3, c: cap.night1 + cap.night3, need: short(d, 'night1') + short(d, 'night3'), bar: 'bg-sky-400' })
-      if (cap.night3 > 0) rows.push({ label: 'Night 1 AM – 3 AM', have: n3, c: cap.night3, need: short(d, 'night3'), bar: 'bg-indigo-400' })
+      rows.push({ label: 'Night 8 PM–1 AM', sub: `${n1} till 1 · ${n3} till 3`, have: n1 + n3, c: cap.night1 + cap.night3, need: short(d, 'night1') + short(d, 'night3'), bar: 'bg-sky-400' })
+      if (cap.night3 > 0) rows.push({ label: 'Night 1–3 AM', have: n3, c: cap.night3, need: short(d, 'night3'), bar: 'bg-indigo-400' })
     }
     // Places still needed that day: morning + night (the 1–3 AM people are already part of the night total).
     const need = short(d, 'morning') + short(d, 'night1') + short(d, 'night3')
@@ -197,22 +197,22 @@ export function ShiftPlaces({ dates, cap, entries: all, officeTotal = 0 }: { dat
     <Card className="mt-6" title="Shift places (assistants)" actions={<div className="flex gap-2 text-xs">
       <Badge tone={needTotal ? 'amber' : 'green'}>{needTotal ? `${needTotal} places still needed in ${open} shifts` : 'All shifts are full'}</Badge>
       <Badge tone="green">{shifts.length - open} shifts full</Badge></div>}>
-      <div className="grid sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-7 gap-3">
+      <div className="grid gap-2.5" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(150px, 1fr))' }}>
         {dates.map((d, i) => {
           const { rows, need: dayNeed } = days[i]
           const st = status(d, i)
-          return <div key={d} className={`rounded-xl border-2 p-3 ${boxStyle[st]}`}>
-            <div className="flex items-baseline justify-between mb-2">
-              <div><div className="font-semibold text-sm">{WEEK_DAYS[i]}</div><div className="text-xs text-slate-500">{fmtDate(d).split(' ').slice(1).join(' ')}</div></div>
-              <span className={`text-xs font-semibold ${tagStyle[st]}`}>{dayNeed ? `needs ${dayNeed}` : 'Full ✓'}</span>
+          return <div key={d} className={`rounded-xl border-2 p-2.5 min-w-0 ${boxStyle[st]}`}>
+            <div className="mb-2">
+              <div className="flex items-baseline justify-between gap-1"><span className="font-semibold text-sm truncate">{WEEK_DAYS[i]}</span><span className="text-[11px] text-slate-500 shrink-0">{fmtDate(d).split(' ').slice(1).join(' ')}</span></div>
+              <div className={`text-[11px] font-semibold ${tagStyle[st]}`}>{dayNeed ? `Needs ${dayNeed}` : 'Full ✓'}</div>
             </div>
             <div className="space-y-2">{rows.map((x) => (
               <div key={x.label}>
-                <div className="flex justify-between text-xs gap-1"><span className="text-slate-600 whitespace-nowrap">{x.label}</span>
-                  <span className={x.need ? (x.have === 0 ? 'text-rose-600 font-semibold' : 'text-amber-700 font-semibold') : 'text-emerald-700 font-semibold'}>{x.have}/{x.c}</span></div>
+                <div className="flex justify-between text-[11px] gap-1 min-w-0"><span className="text-slate-600 truncate" title={x.label}>{x.label}</span>
+                  <span className={'shrink-0 ' + (x.need ? (x.have === 0 ? 'text-rose-600 font-semibold' : 'text-amber-700 font-semibold') : 'text-emerald-700 font-semibold')}>{x.have}/{x.c}</span></div>
                 <div className="h-1.5 rounded-full bg-slate-200 overflow-hidden"><div className={`h-full ${x.need ? x.bar : 'bg-emerald-500'}`} style={{ width: `${Math.min(100, (x.have / x.c) * 100)}%` }} /></div>
-                <div className={`text-[11px] mt-0.5 ${x.need ? 'text-amber-700' : 'text-emerald-700'}`}>{x.info ? (x.need ? `${x.need} off` : 'All in') : x.need ? `Needs ${x.need} more` : 'Full'}</div>
-                {x.sub && <div className="text-[10px] text-slate-400">{x.sub}</div>}
+                <div className="flex justify-between gap-1 text-[10px] mt-0.5 leading-tight"><span className={x.need ? 'text-amber-700' : 'text-emerald-700'}>{x.info ? (x.need ? `${x.need} off` : 'All in') : x.need ? `+${x.need} needed` : 'Full'}</span>
+                  {x.sub && <span className="text-slate-400 truncate">{x.sub}</span>}</div>
               </div>
             ))}</div>
           </div>
