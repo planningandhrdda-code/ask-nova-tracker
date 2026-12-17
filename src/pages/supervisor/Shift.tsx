@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { AlertTriangle, CheckCircle2, Clock, LogIn, Plus, Trash2, Users } from 'lucide-react'
 import { supabase } from '../../lib/supabase'
-import { isCovered, reviewsNeeded } from '../../lib/coverage'
+import { isCovered, reviewsNeeded, reviewLabel } from '../../lib/coverage'
 import { useAuth } from '../../lib/auth'
 import { byId, useLoad, useTeam } from '../../lib/hooks'
 import { Badge, Card, Empty, ErrorBox, Field, Loading, Modal, PageHeader, Rating, Stat, Success, shiftBadge } from '../../lib/ui'
@@ -98,7 +98,7 @@ export default function SupervisorShift() {
         <Stat label="Checked in" value={fmtTime(ss.check_in_at)} hint={shiftBadge(shift)} />
         <Stat label="Updates sent" value={data.updates.length} hint={`Last ${sinceLast} min ago`} tone={overdue ? 'bad' : 'default'} />
         <Stat label="Assistants covered (50%)" hint="At least half of their resolved chats reviewed" value={`${mine.filter((id) => supervised.has(id)).length}/${mine.length}`} tone={notSupervised.length ? 'warn' : 'good'} />
-        <Stat label="Chats reviewed" value={chatsReviewed} hint={`of ${mine.reduce((t: number, id: string) => t + (resolvedOf(id) ?? 0), 0)} resolved by your assistants`} />
+        <Stat label="Chats reviewed / resolved" value={`${chatsReviewed}/${mine.reduce((t: number, id: string) => t + (resolvedOf(id) ?? 0), 0)}`} hint="reviewed by you / resolved by your assistants" />
         <Stat label="Final report" value={done ? 'Submitted' : 'Pending'} tone={done ? 'good' : 'warn'} />
       </div>
       {overdue && <div className="rounded-lg bg-rose-50 text-rose-700 px-4 py-3 mb-6 flex items-center gap-2"><AlertTriangle size={18} /> Your periodic update is overdue. Send one now.</div>}
@@ -112,7 +112,7 @@ export default function SupervisorShift() {
         <Card title="Coverage (my assistants)" actions={!done && <button className="btn-primary !py-1" onClick={() => setReviewFor('')}><Plus size={14} /> Add review</button>}>
           <p className="text-xs text-slate-500 -mt-1 mb-4">Review at least <b>half</b> of each assistant's resolved chats. Green = done.</p>
           {!mine.length ? <Empty>{data.onShift.length ? 'All assistants on this shift were taken by other supervisors.' : 'No assistants scheduled or checked in for this shift yet.'}</Empty> : (
-            <table className="tbl -mx-5 -my-5"><thead><tr><th>Assistant</th><th>Check-in</th><th>Reviews</th><th>Report</th><th /></tr></thead>
+            <table className="tbl -mx-5 -my-5"><thead><tr><th>Assistant</th><th>Check-in</th><th>Reviewed / resolved</th><th>Report</th><th /></tr></thead>
               <tbody>{mine.map((id) => {
                 const recs = data.records.filter((r: any) => r.assistant_id === id)
                 const a = data.att.find((x: any) => x.user_id === id)
@@ -120,8 +120,8 @@ export default function SupervisorShift() {
                 return <tr key={id}>
                   <td className="font-medium">{people[id]?.full_name}{!data.assigned[id] && <span className="ml-1 text-[10px] text-slate-400">(not taken)</span>}</td>
                   <td>{a ? fmtTime(a.check_in_at) : <Badge tone="red">No</Badge>}</td>
-                  <td>{(() => { const n = recs.reduce((s: number, r: any) => s + r.chat_reviews.length, 0), need = reviewsNeeded(resolvedOf(id))
-                    return <Badge tone={isCovered(n, resolvedOf(id)) ? 'green' : n ? 'amber' : 'red'}>{n} of {need} needed</Badge> })()}</td>
+                  <td>{(() => { const n = recs.reduce((s: number, r: any) => s + r.chat_reviews.length, 0)
+                    return <Badge tone={isCovered(n, resolvedOf(id)) ? 'green' : n ? 'amber' : 'red'}>{reviewLabel(n, resolvedOf(id))}</Badge> })()}</td>
                   <td>{rep ? `${rep.chats_resolved} resolved` : resolvedOf(id) != null ? `${resolvedOf(id)} so far` : '—'}</td>
                   <td>{!done && <button className="text-xs text-brand-700 underline" onClick={() => setReviewFor(id)}>Review</button>}</td>
                 </tr>

@@ -7,3 +7,9 @@ export const reviewsNeeded = (resolved: number | null | undefined) =>
 
 export const isCovered = (reviewed: number, resolved: number | null | undefined) =>
   resolved === 0 ? true : reviewed >= reviewsNeeded(resolved)
+
+/** "reviewed/resolved" label, e.g. "36/72"; adds "· need N" while below 50%. */
+export function reviewLabel(reviewed: number, resolved: number | null | undefined) {
+  const base = resolved == null ? `${reviewed} reviewed` : `${reviewed}/${resolved}`
+  return isCovered(reviewed, resolved) ? base : `${base} · need ${reviewsNeeded(resolved)}`
+}
