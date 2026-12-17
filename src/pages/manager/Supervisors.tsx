@@ -47,16 +47,17 @@ export default function Supervisors() {
     const lateEntries = s.supervision_records.filter((r: any) => end - new Date(r.created_at).getTime() < 30 * 60000).length
     const chats = s.supervision_records.reduce((n: number, r: any) => n + r.chat_reviews.length, 0)
     // Assistants for whom the supervisor reviewed more resolved chats than the assistant reported (counted once per assistant).
-    const inconsistent = [...covered].filter((aid: any) => {
+    const mismatchIds = [...covered].filter((aid: any) => {
       const rep = data.reps.find((x: any) => x.assistant_id === aid && x.work_date === s.work_date && x.shift === s.shift)
       const reviewed = s.supervision_records.filter((y: any) => y.assistant_id === aid).reduce((n: number, y: any) => n + y.chat_reviews.filter((c: any) => c.resolved === true).length, 0)
       return rep && reviewed > rep.chats_resolved
-    }).length
+    }) as string[]
+    const inconsistent = mismatchIds.length
     return {
       onShift: onShift.size, covered: [...covered].filter((id) => onShift.has(id)).length, expected, updates: s.supervisor_updates.length,
       missed: Math.max(0, expected - s.supervisor_updates.length), chats, lateMin: Math.round((new Date(s.check_in_at).getTime() - shiftStartUtc(s.work_date, s.shift).getTime()) / 60000),
       batch: s.supervision_records.length >= 3 && lateEntries / s.supervision_records.length > 0.7,
-      ack: pct(s.supervision_records.filter((r: any) => r.acknowledged_at).length, s.supervision_records.length), inconsistent,
+      ack: pct(s.supervision_records.filter((r: any) => r.acknowledged_at).length, s.supervision_records.length), inconsistent, mismatchIds,
     }
   }
 
@@ -75,6 +76,7 @@ export default function Supervisors() {
       running: shifts.filter((s: any) => !s.final_submitted_at && data.live.some((l: any) => l.id === s.id)).length,
       chats: st.reduce((n, x) => n + x.chats, 0), avgLate: avg(st.map((x) => Math.max(0, x.lateMin))),
       ack: avg(st.map((x) => x.ack)), batch: st.filter((x) => x.batch).length, inconsistent: st.reduce((n, x) => n + x.inconsistent, 0),
+      mismatchNames: shifts.flatMap((sh: any, i: number) => st[i].mismatchIds.map((id) => `${people[id]?.full_name ?? '?'} (${fmtDate(sh.work_date)})`)),
       spots: spots.length, spotsOnTime: onTime,
       calibration: calibrated.length ? avg(calibrated.map((c: any) => Math.abs(c.accuracy - c.manager_accuracy))) : null,
     }
@@ -115,7 +117,7 @@ export default function Supervisors() {
     <Metric label="Feedback acknowledged" value={`${s.ack}%`} bad={s.ack < 60} hint="Share of the supervisor's reviews where the assistant pressed Got it to confirm reading the feedback." />
     <Metric label="Spot checks on time" value={`${s.spotsOnTime}/${s.spots}`} bad={s.spotsOnTime < s.spots} hint="Surprise checks you sent with Send spot check that were answered before the deadline / checks sent." />
     <Metric label="Batch-entry shifts" value={s.batch} bad={s.batch > 0} hint="Shifts where most reviews were entered in the last 30 minutes, which suggests they were filled in at the end and not live." />
-    <Metric label="Count mismatch (assistants)" value={s.inconsistent} bad={s.inconsistent > 0} hint="Assistants for whom the supervisor marked more chats as resolved than the assistant reported. Worth checking who is right." />
+    <Metric label="Count mismatch (assistants)" value={<>{s.inconsistent}{s.mismatchNames.length > 0 && <div className="text-[11px] font-normal text-rose-600 leading-tight mt-0.5">{s.mismatchNames.join(', ')}</div>}</>} bad={s.inconsistent > 0} hint="Assistants for whom the supervisor marked more chats as resolved than the assistant reported. Worth checking who is right." />
     {s.calibration != null && <Metric label="Calibration gap" value={s.calibration} bad={s.calibration > 1} hint="Average difference between the supervisor's accuracy rating and yours on the same chats." />}
   </>
 
@@ -174,7 +176,7 @@ export default function Supervisors() {
                 <td className="font-semibold whitespace-nowrap text-brand-700">{people[s.supervisor_id]?.full_name}</td><td className="whitespace-nowrap">{fmtDate(s.work_date)}</td><td>{shiftBadge(s.shift)}</td>
                 <td>{fmtTime(s.check_in_at)} {x.lateMin > 15 && <Badge tone="amber">+{x.lateMin}m</Badge>}</td>
                 <td>{x.updates}/{x.expected}</td><td>{x.covered}/{x.onShift}</td><td>{x.chats}</td><td>{x.ack}%</td>
-                <td className="space-x-1">{x.batch && <Badge tone="red">Batch entry</Badge>}{x.inconsistent > 0 && <Badge tone="red">Mismatch</Badge>}{x.missed > 0 && <Badge tone="amber">{x.missed} missed</Badge>}</td>
+                <td className="space-x-1">{x.batch && <Badge tone="red">Batch entry</Badge>}{x.inconsistent > 0 && <Badge tone="red">Mismatch: {x.mismatchIds.map((id) => people[id]?.full_name?.split(' ')[0]).join(', ')}</Badge>}{x.missed > 0 && <Badge tone="amber">{x.missed} missed</Badge>}</td>
                 <td>{s.final_submitted_at ? <Badge tone="green">{fmtTime(s.final_submitted_at)}</Badge> : liveBySup[s.supervisor_id]?.id === s.id ? <Badge tone="blue">Live</Badge> : <Badge tone="red">Missing</Badge>}</td>
                 <td className="whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
                   <button className="text-xs text-brand-700 underline mr-3" onClick={() => setDetail(s)}>Details</button>
@@ -314,7 +316,11 @@ function ShiftDetails({ s, people, interval, onClose, onDelete }: { s: any; peop
                 <td className="font-medium whitespace-nowrap">{people[id]?.full_name}</td>
                 <td>{t ? (t === sh.supervisor_id ? <Badge tone="green">This supervisor</Badge> : people[t]?.full_name?.split(' ')[0]) : <span className="text-slate-400">not split</span>}</td>
                 <td>{a ? fmtTime(a.check_in_at) : <Badge tone="red">No</Badge>}</td>
-                <td>{rep?.chats_resolved ?? '—'}</td>
+                <td>{(() => {
+                  const rv = rs.reduce((t: number, r: any) => t + r.chat_reviews.filter((c: any) => c.resolved === true).length, 0)
+                  const reported = data.reps.find((x: any) => x.assistant_id === id)?.chats_resolved
+                  return <>{rep?.chats_resolved ?? '—'}{reported != null && rv > reported && <div><Badge tone="red">Mismatch: {rv} reviewed as resolved</Badge></div>}</>
+                })()}</td>
                 <td>{n ? <b>{n}</b> : mine.includes(id) ? <Badge tone="amber">0</Badge> : 0}</td>
                 <td>{last ? fmtTime(last) : '—'}</td>
                 <td>{rs.length ? `${rs.filter((r: any) => r.acknowledged_at).length}/${rs.length}` : '—'}</td>
