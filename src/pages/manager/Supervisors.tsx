@@ -37,13 +37,17 @@ export default function Supervisors() {
   const shiftStats = (s: any) => {
     const onShift = new Set([...data.sched, ...data.att].filter((x: any) => x.work_date === s.work_date && x.shift === s.shift && people[x.user_id]?.role === 'assistant').map((x: any) => x.user_id))
     const covered = new Set(s.supervision_records.map((r: any) => r.assistant_id))
-    const expected = Math.floor((SHIFT_HOURS[s.shift as 'morning' | 'night'] * 60) / interval)
     const end = shiftEndUtc(s.work_date, s.shift).getTime()
+    // While the shift is still running, only the hours that have passed are expected so far.
+    const fullMin = SHIFT_HOURS[s.shift as 'morning' | 'night'] * 60
+    const passedMin = s.final_submitted_at ? fullMin : Math.max(0, Math.min(fullMin, (Date.now() - shiftStartUtc(s.work_date, s.shift).getTime()) / 60000))
+    const expected = Math.floor(passedMin / interval)
     const lateEntries = s.supervision_records.filter((r: any) => end - new Date(r.created_at).getTime() < 30 * 60000).length
     const chats = s.supervision_records.reduce((n: number, r: any) => n + r.chat_reviews.length, 0)
-    const inconsistent = s.supervision_records.filter((r: any) => {
-      const rep = data.reps.find((x: any) => x.assistant_id === r.assistant_id && x.work_date === s.work_date && x.shift === s.shift)
-      const reviewed = s.supervision_records.filter((y: any) => y.assistant_id === r.assistant_id).reduce((n: number, y: any) => n + y.chat_reviews.filter((c: any) => c.resolved === true).length, 0)
+    // Assistants for whom the supervisor reviewed more resolved chats than the assistant reported (counted once per assistant).
+    const inconsistent = [...covered].filter((aid: any) => {
+      const rep = data.reps.find((x: any) => x.assistant_id === aid && x.work_date === s.work_date && x.shift === s.shift)
+      const reviewed = s.supervision_records.filter((y: any) => y.assistant_id === aid).reduce((n: number, y: any) => n + y.chat_reviews.filter((c: any) => c.resolved === true).length, 0)
       return rep && reviewed > rep.chats_resolved
     }).length
     return {
@@ -85,15 +89,15 @@ export default function Supervisors() {
         {summary.map((s) => (
           <Card key={s.sup.id} title={s.sup.full_name} actions={<button className="btn-secondary !py-1" onClick={() => setSpotFor(s.sup.id)}>Send spot check</button>}>
             <div className="grid grid-cols-3 gap-3 text-sm">
-              <Metric label="Shifts / final reports" value={`${s.shifts} / ${s.final}`} bad={s.final < s.shifts} />
-              <Metric label="Updates (missed)" value={`${s.updates} (${s.missed})`} bad={s.missed > 0} />
-              <Metric label="Coverage" value={`${s.coverage}%`} bad={s.coverage < 80} />
-              <Metric label="Chats reviewed" value={s.chats} />
-              <Metric label="Avg late check-in" value={`${s.avgLate} min`} bad={s.avgLate > 15} />
-              <Metric label="Feedback acknowledged" value={`${s.ack}%`} bad={s.ack < 60} />
-              <Metric label="Spot checks on time" value={`${s.spotsOnTime}/${s.spots}`} bad={s.spotsOnTime < s.spots} />
-              <Metric label="Batch-entry shifts" value={s.batch} bad={s.batch > 0} />
-              <Metric label="Inconsistent records" value={s.inconsistent} bad={s.inconsistent > 0} />
+              <Metric label="Shifts / final reports" hint="Shifts the supervisor checked in to / shifts closed with the final report. A running shift has no final report yet." value={`${s.shifts} / ${s.final}`} bad={s.final < s.shifts} />
+              <Metric label="Updates (missed)" hint="Hourly updates sent (and how many are missing so far). Only hours that already passed are counted." value={`${s.updates} (${s.missed})`} bad={s.missed > 0} />
+              <Metric label="Coverage" hint="Of the assistants on the supervisor's shifts, how many were reviewed at least once." value={`${s.coverage}%`} bad={s.coverage < 80} />
+              <Metric label="Chats reviewed" hint="Number of chats (Student IDs) the supervisor reviewed and rated." value={s.chats} />
+              <Metric label="Avg late check-in" hint="On average, how many minutes after the shift start the supervisor checked in." value={`${s.avgLate} min`} bad={s.avgLate > 15} />
+              <Metric label="Feedback acknowledged" hint="Share of the supervisor's reviews where the assistant pressed &quot;Got it&quot; to confirm reading the feedback." value={`${s.ack}%`} bad={s.ack < 60} />
+              <Metric label="Spot checks on time" hint="Surprise checks you sent with &quot;Send spot check&quot; that were answered before the deadline / checks sent." value={`${s.spotsOnTime}/${s.spots}`} bad={s.spotsOnTime < s.spots} />
+              <Metric label="Batch-entry shifts" hint="Shifts where most reviews were entered in the last 30 minutes, which suggests they were filled in at the end and not live." value={s.batch} bad={s.batch > 0} />
+              <Metric label="Count mismatch (assistants)" hint="Assistants for whom the supervisor marked more chats as resolved than the assistant reported. Worth checking who is right." value={s.inconsistent} bad={s.inconsistent > 0} />
               {s.calibration != null && <Metric label="Calibration gap" value={s.calibration} bad={s.calibration > 1} />}
             </div>
           </Card>
@@ -145,8 +149,8 @@ export default function Supervisors() {
   )
 }
 
-const Metric = ({ label, value, bad }: { label: string; value: any; bad?: boolean }) => (
-  <div><div className="text-xs text-slate-500">{label}</div><div className={`font-semibold ${bad ? 'text-rose-600' : 'text-slate-800'}`}>{value}</div></div>
+const Metric = ({ label, value, bad, hint }: { label: string; value: any; bad?: boolean; hint?: string }) => (
+  <div title={hint} className={hint ? 'cursor-help' : ''}><div className="text-xs text-slate-500">{label}{hint && <span className="ml-1 text-slate-300">ⓘ</span>}</div><div className={`font-semibold ${bad ? 'text-rose-600' : 'text-slate-800'}`}>{value}</div></div>
 )
 
 function SpotModal({ supervisorId, minutes, people, onClose, onDone }: any) {
