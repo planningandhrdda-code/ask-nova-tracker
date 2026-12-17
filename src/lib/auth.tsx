@@ -1,6 +1,7 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import type { Session } from '@supabase/supabase-js'
 import { supabase, type Profile } from './supabase'
+import { clearTeamCache } from './hooks'
 
 interface AuthState { session: Session | null; profile: Profile | null; loading: boolean; refresh: () => Promise<void> }
 const Ctx = createContext<AuthState>({ session: null, profile: null, loading: true, refresh: async () => {} })
@@ -11,8 +12,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [loading, setLoading] = useState(true)
 
   const seq = useRef(0)
-  async function load(s: Session | null, validate = false) {
+  const lastUser = useRef<string | null>(null)
+  const profileRef = useRef<Profile | null>(null)
+  async function load(s: Session | null, validate = false, force = false) {
     const n = ++seq.current
+    if ((s?.user.id ?? null) !== lastUser.current) { clearTeamCache(); lastUser.current = s?.user.id ?? null }
     try {
       if (s && validate) {
         // A saved login can be cancelled on the server (for example after signing out in another tab or
@@ -27,7 +31,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         }
       }
       let p: Profile | null = null
-      if (s) p = (await supabase.from('profiles').select('*').eq('id', s.user.id).single()).data as Profile
+      // Token refreshes and tab switches fire auth events too: keep the profile we already have for the same user.
+      if (s && !force && profileRef.current?.id === s.user.id) p = profileRef.current
+      else if (s) p = (await supabase.from('profiles').select('*').eq('id', s.user.id).single()).data as Profile
+      profileRef.current = p
       if (n !== seq.current) return
       setSession(s); setProfile(p)
     } catch {
@@ -42,7 +49,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return () => sub.subscription.unsubscribe()
   }, [])
 
-  return <Ctx.Provider value={{ session, profile, loading, refresh: () => load(session) }}>{children}</Ctx.Provider>
+  return <Ctx.Provider value={{ session, profile, loading, refresh: () => load(session, false, true) }}>{children}</Ctx.Provider>
 }
 
 export const useAuth = () => useContext(Ctx)

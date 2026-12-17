@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { supabase, type Profile } from './supabase'
 
 /** Run an async loader, expose data/loading/error and a reload function. */
@@ -15,12 +15,28 @@ export function useLoad<T>(fn: () => Promise<T>, deps: unknown[] = []) {
   return { data, loading, error, reload, setData }
 }
 
-export function useTeam() {
-  return useLoad(async () => {
+// The team list is used on almost every page, so keep it for a few minutes instead of fetching it again each time.
+// reload() (used after editing someone) always fetches fresh data.
+const TEAM_TTL = 3 * 60 * 1000
+let teamCache: { at: number; p: Promise<Profile[]> } | null = null
+export const clearTeamCache = () => { teamCache = null }
+function fetchTeam(force: boolean) {
+  if (!force && teamCache && Date.now() - teamCache.at < TEAM_TTL) return teamCache.p
+  const p = (async () => {
     const { data, error } = await supabase.from('profiles').select('*').order('full_name')
     if (error) throw error
     return data as Profile[]
-  })
+  })()
+  const entry = { at: Date.now(), p }
+  teamCache = entry
+  p.catch(() => { if (teamCache === entry) teamCache = null })
+  return p
+}
+
+export function useTeam() {
+  const forced = useRef(false)
+  const l = useLoad(() => { const f = forced.current; forced.current = false; return fetchTeam(f) })
+  return { ...l, reload: () => { forced.current = true; return l.reload() } }
 }
 
 export const byId = (team: Profile[] | null) => Object.fromEntries((team ?? []).map((p) => [p.id, p])) as Record<string, Profile>
