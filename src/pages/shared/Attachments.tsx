@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react'
-import { ArrowLeft, Download, ExternalLink, FileText, Folder, FolderPlus, Pencil, Trash2, Upload } from 'lucide-react'
+import { ArrowLeft, ChevronRight, Download, ExternalLink, FileText, Folder, FolderPlus, Pencil, Trash2, Upload } from 'lucide-react'
 import { supabase } from '../../lib/supabase'
 import { useAuth } from '../../lib/auth'
 import { useLoad } from '../../lib/hooks'
@@ -30,6 +30,11 @@ export default function Attachments() {
   if (loading || !data) return <Loading />
   const folder = data.folders.find((f: any) => f.id === folderId)
   const filesOf = (id: string) => data.files.filter((x: any) => x.folder_id === id)
+  const childrenOf = (id: string | null) => data.folders.filter((f: any) => (f.parent_id ?? null) === id)
+  const descendants = (id: string): string[] => [id, ...childrenOf(id).flatMap((c: any) => descendants(c.id))]
+  const trail: any[] = []
+  for (let f = folder; f; f = data.folders.find((x: any) => x.id === f.parent_id)) trail.unshift(f)
+  const subfolders = childrenOf(folder?.id ?? null)
   const used = data.files.reduce((t: number, x: any) => t + (x.size ?? 0), 0)
 
   async function open(f: any, download: boolean) {
@@ -62,15 +67,17 @@ export default function Attachments() {
     if (error) setErr(error.message); else { setMsg('File deleted.'); reload() }
   }
   async function removeFolder(f: any) {
-    const files = filesOf(f.id)
-    if (!confirm(`Delete the folder "${f.name}"${files.length ? ` and its ${files.length} file${files.length > 1 ? 's' : ''}` : ''}?`)) return
+    const ids = descendants(f.id)
+    const files = data!.files.filter((x: any) => ids.includes(x.folder_id))
+    const inner = ids.length - 1
+    if (!confirm(`Delete the folder "${f.name}"${inner ? `, the ${inner} folder${inner > 1 ? 's' : ''} inside it` : ''}${files.length ? ` and ${files.length} file${files.length > 1 ? 's' : ''}` : ''}?`)) return
     if (files.length) await supabase.storage.from(BUCKET).remove(files.map((x: any) => x.path))
-    const { error } = await supabase.from('attachment_folders').delete().eq('id', f.id)
-    if (error) setErr(error.message); else { setMsg('Folder deleted.'); setFolderId(null); reload() }
+    const { error } = await supabase.from('attachment_folders').delete().eq('id', f.id) // inner folders and file rows go with it
+    if (error) setErr(error.message); else { setMsg('Folder deleted.'); if (folderId && ids.includes(folderId)) setFolderId(f.parent_id ?? null); reload() }
   }
   async function saveName(e: React.FormEvent) {
     e.preventDefault(); if (!naming?.name.trim()) return
-    const q = naming.id ? supabase.from('attachment_folders').update({ name: naming.name.trim() }).eq('id', naming.id) : supabase.from('attachment_folders').insert({ name: naming.name.trim() })
+    const q = naming.id ? supabase.from('attachment_folders').update({ name: naming.name.trim() }).eq('id', naming.id) : supabase.from('attachment_folders').insert({ name: naming.name.trim(), parent_id: folderId })
     const { error } = await q
     if (error) setErr(error.message); else { setNaming(null); setMsg(naming.id ? 'Folder renamed.' : 'Folder created.'); reload() }
   }
@@ -78,30 +85,38 @@ export default function Attachments() {
   return (
     <>
       <PageHeader title="Student's attachments" subtitle={isManager ? `Files we send to students. Everyone on the team can open and download them. ${size(used)} used of 1 GB.` : 'Files we send to students. Open or download what you need.'}
-        actions={isManager && !folder && <button className="btn-primary" onClick={() => setNaming({ name: '' })}><FolderPlus size={16} /> New folder</button>} />
+        actions={isManager && <button className="btn-primary" onClick={() => setNaming({ name: '' })}><FolderPlus size={16} /> {folder ? `New folder in ${folder.name}` : 'New folder'}</button>} />
       {msg && <Success>{msg}</Success>}
       <ErrorBox error={err} />
 
-      {!folder ? (
-        !data.folders.length ? <Card><Empty>No folders yet.</Empty></Card> : (
-          <div className="grid grid-cols-[repeat(auto-fill,minmax(200px,1fr))] gap-3">
-            {data.folders.map((f: any) => (
-              <div key={f.id} className="card p-4 hover:border-brand-500 cursor-pointer transition" onClick={() => setFolderId(f.id)}>
-                <div className="flex items-start justify-between gap-2">
-                  <Folder size={36} className="text-amber-500 fill-amber-100" />
-                  {isManager && <div className="flex gap-1" onClick={(e) => e.stopPropagation()}>
-                    <button className="p-1 text-slate-400 hover:text-slate-700" title="Rename" onClick={() => setNaming({ id: f.id, name: f.name })}><Pencil size={14} /></button>
-                    <button className="p-1 text-slate-400 hover:text-rose-600" title="Delete" onClick={() => removeFolder(f)}><Trash2 size={14} /></button>
-                  </div>}
-                </div>
-                <div className="font-semibold mt-2 break-words">{f.name}</div>
-                <div className="text-xs text-slate-500">{filesOf(f.id).length} file{filesOf(f.id).length === 1 ? '' : 's'}</div>
+      {folder && <div className="flex flex-wrap items-center gap-1 text-sm mb-3">
+        <button className="text-slate-500 hover:text-slate-800 mr-1" onClick={() => setFolderId(folder.parent_id ?? null)} title="Back"><ArrowLeft size={18} /></button>
+        <button className="text-brand-700 hover:underline" onClick={() => setFolderId(null)}>All folders</button>
+        {trail.map((f: any) => <span key={f.id} className="flex items-center gap-1"><ChevronRight size={14} className="text-slate-400" />
+          {f.id === folder.id ? <b>{f.name}</b> : <button className="text-brand-700 hover:underline" onClick={() => setFolderId(f.id)}>{f.name}</button>}</span>)}
+      </div>}
+
+      {!folder && !subfolders.length && <Card><Empty>No folders yet.</Empty></Card>}
+      {subfolders.length > 0 && (
+        <div className="grid grid-cols-[repeat(auto-fill,minmax(200px,1fr))] gap-3 mb-6">
+          {subfolders.map((f: any) => { const nf = childrenOf(f.id).length, nfi = filesOf(f.id).length; return (
+            <div key={f.id} className="card p-4 hover:border-brand-500 cursor-pointer transition" onClick={() => setFolderId(f.id)}>
+              <div className="flex items-start justify-between gap-2">
+                <Folder size={36} className="text-amber-500 fill-amber-100" />
+                {isManager && <div className="flex gap-1" onClick={(e) => e.stopPropagation()}>
+                  <button className="p-1 text-slate-400 hover:text-slate-700" title="Rename" onClick={() => setNaming({ id: f.id, name: f.name })}><Pencil size={14} /></button>
+                  <button className="p-1 text-slate-400 hover:text-rose-600" title="Delete" onClick={() => removeFolder(f)}><Trash2 size={14} /></button>
+                </div>}
               </div>
-            ))}
-          </div>
-        )
-      ) : (
-        <Card title={<span className="flex items-center gap-2"><button className="text-slate-500 hover:text-slate-800" onClick={() => setFolderId(null)} title="Back"><ArrowLeft size={18} /></button><Folder size={18} className="text-amber-500" /> {folder.name}</span>}
+              <div className="font-semibold mt-2 break-words">{f.name}</div>
+              <div className="text-xs text-slate-500">{nf ? `${nf} folder${nf === 1 ? '' : 's'} · ` : ''}{nfi} file{nfi === 1 ? '' : 's'}</div>
+            </div>
+          ) })}
+        </div>
+      )}
+
+      {folder && (
+        <Card title={<span className="flex items-center gap-2"><Folder size={18} className="text-amber-500" /> Files in {folder.name}</span>}
           actions={isManager && <>
             <input ref={fileInput} type="file" multiple className="hidden" onChange={(e) => upload(e.target.files)} />
             <button className="btn-primary !py-1" disabled={!!busy} onClick={() => fileInput.current?.click()}><Upload size={15} /> Upload files</button>
@@ -127,7 +142,7 @@ export default function Attachments() {
         </Card>
       )}
 
-      <Modal open={!!naming} onClose={() => setNaming(null)} title={naming?.id ? 'Rename folder' : 'New folder'}>
+      <Modal open={!!naming} onClose={() => setNaming(null)} title={naming?.id ? 'Rename folder' : folder ? `New folder in ${folder.name}` : 'New folder'}>
         <form className="space-y-3" onSubmit={saveName}>
           <Field label="Folder name"><input className="input" autoFocus required value={naming?.name ?? ''} onChange={(e) => setNaming({ ...naming!, name: e.target.value })} placeholder="e.g. Revision sheets" /></Field>
           <button className="btn-primary w-full">{naming?.id ? 'Save' : 'Create folder'}</button>
