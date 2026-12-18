@@ -16,6 +16,7 @@ import MySchedule from './pages/assistant/MySchedule'
 import MyReports from './pages/assistant/MyReports'
 import Feedback from './pages/assistant/Feedback'
 import SupervisorShift from './pages/supervisor/Shift'
+import Attachments from './pages/shared/Attachments'
 import ManagerDashboard from './pages/manager/Dashboard'
 import Supervisors from './pages/manager/Supervisors'
 import Team from './pages/manager/Team'
@@ -77,6 +78,7 @@ function RoleRoutes() {
         <Route index element={<Home />} />
         <Route path="notifications" element={<Notifications />} />
         <Route path="incidents" element={<Incidents />} />
+        <Route path="attachments" element={<Attachments />} />
         <Route path="account" element={<Account />} />
         {r !== 'manager' && <Route path="help" element={<Help />} />}
         {r !== 'manager' && <Route path="my-schedule" element={<MySchedule />} />}

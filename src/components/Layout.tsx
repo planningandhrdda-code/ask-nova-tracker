@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { NavLink, Outlet, useNavigate } from 'react-router-dom'
 import {
   LayoutDashboard, CalendarDays, ClipboardList, AlertTriangle, Users, BarChart3, ShieldCheck, BookOpen,
-  Bell, LogOut, Menu, FileText, Inbox, Settings, Star, Clock, History, LifeBuoy, KeyRound, UserCog, Scale,
+  Bell, LogOut, Menu, FileText, Inbox, Settings, Star, Clock, History, LifeBuoy, KeyRound, UserCog, Scale, Paperclip,
 } from 'lucide-react'
 import { useAuth } from '../lib/auth'
 import { supabase } from '../lib/supabase'
@@ -15,6 +15,7 @@ const NAV: Record<string, Item[]> = {
     { to: '/my-reports', label: 'My Reports', icon: ClipboardList },
     { to: '/feedback', label: 'Feedback & Evaluations', icon: Star },
     { to: '/incidents', label: 'Report a Problem', icon: AlertTriangle },
+    { to: '/attachments', label: "Student's attachments", icon: Paperclip },
     { to: '/help', label: 'Manager Help', icon: LifeBuoy },
     { to: '/account', label: 'My Account', icon: UserCog },
   ],
@@ -27,6 +28,7 @@ const NAV: Record<string, Item[]> = {
     { to: '/incidents', label: 'Incidents', icon: AlertTriangle },
     { to: '/analytics', label: 'Productivity', icon: BarChart3 },
     { to: '/help', label: 'Manager Help', icon: LifeBuoy },
+    { to: '/attachments', label: "Student's attachments", icon: Paperclip },
     { to: '/account', label: 'My Account', icon: UserCog },
   ],
   manager: [
@@ -38,6 +40,7 @@ const NAV: Record<string, Item[]> = {
     { to: '/help-requests', label: 'Assistants Requests', icon: LifeBuoy },
     { to: '/requests', label: 'Schedule & Corrections', icon: Inbox },
     { to: '/lessons', label: 'Lessons & Discussions', icon: BookOpen },
+    { to: '/attachments', label: "Student's attachments", icon: Paperclip },
     { to: '/evaluations', label: 'Monthly Evaluations', icon: Star },
     { to: '/ednuva', label: 'Ednuva Compare', icon: Scale },
     { to: '/monthly-report', label: 'Monthly Report', icon: FileText },
