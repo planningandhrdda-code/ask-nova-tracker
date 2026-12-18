@@ -13,8 +13,10 @@ const shiftEndUtc = (d: string, sh: string) => sh === 'night' ? new Date(`${addD
 export default function Supervisors() {
   const team = useTeam()
   const people = byId(team.data)
-  const [from, setFrom] = useState(weekStart(todayCairo()))
-  const [to, setTo] = useState(todayCairo())
+  // Default: the day of the current shift (a night shift after midnight still belongs to the day before).
+  const [from, setFrom] = useState(currentShift().work_date)
+  const [to, setTo] = useState(currentShift().work_date)
+  const period = monthPeriod(todayCairo())
   const [spotFor, setSpotFor] = useState<string | null>(null)
   const [detail, setDetail] = useState<any>(null)
   const [msg, setMsg] = useState<string | null>(null)
@@ -137,6 +139,12 @@ export default function Supervisors() {
     <>
       <PageHeader title="Supervision" subtitle="Evidence of real supervision: updates, coverage, Student IDs, spot checks, and consistency with assistants' reports."
         actions={<>
+          <select className="input !w-auto font-medium" value={from === to && period.days.includes(from) ? from : from === period.days[0] && to === period.days[period.days.length - 1] ? 'all' : ''}
+            onChange={(e) => { const v = e.target.value; if (v === 'all') { setFrom(period.days[0]); setTo(period.days[period.days.length - 1]) } else if (v) { setFrom(v); setTo(v) } }}>
+            <option value="" disabled>Custom range</option>
+            <option value="all">Whole period ({dm(period.days[0])} – {dm(period.days[period.days.length - 1])})</option>
+            {period.days.map((d) => <option key={d} value={d}>{dayLabel(d)}{d === currentShift().work_date ? ' · current shift' : ''}</option>)}
+          </select>
           <input type="date" className="input !w-auto" value={from} onChange={(e) => setFrom(e.target.value)} />
           <input type="date" className="input !w-auto" value={to} onChange={(e) => setTo(e.target.value)} />
           <button className="btn-secondary" onClick={() => exportExcel(`supervision-${from}-to-${to}`, [{ name: 'Supervisors', rows: summary.map((s) => ({ Supervisor: s.sup.full_name, Shifts: s.shifts, 'Final reports': s.final, Updates: s.updates, 'Missed updates': s.missed, 'Coverage %': s.coverage, 'Chats reviewed': s.chats, 'Chats resolved': s.resolvedTotal, 'Avg late check-in (min)': s.avgLate, 'Feedback acknowledged %': s.ack, 'Batch-entry shifts': s.batch, 'Count mismatch (assistants)': s.inconsistent, 'Spot checks': s.spots, 'Answered on time': s.spotsOnTime })) }])}>Export Excel</button>
@@ -159,7 +167,7 @@ export default function Supervisors() {
               </div>
             </div>
             <div className="p-5">
-              <div className="text-xs text-slate-400 mb-2">Totals for {fmtDate(from)} – {fmtDate(to)}</div>
+              <div className="text-xs text-slate-400 mb-2">Totals for {from === to ? fmtDate(from) : <>{fmtDate(from)} – {fmtDate(to)}</>}</div>
               <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 text-sm">{metrics(s)}</div>
             </div>
           </div>
@@ -387,3 +395,15 @@ function ShiftDetails({ s, people, interval, onClose, onDelete }: { s: any; peop
 const Stat2 = ({ label, value, hint, bad }: { label: string; value: any; hint?: string; bad?: boolean }) => (
   <div className="rounded-lg border border-slate-200 p-3"><div className="text-xs text-slate-500">{label}</div><div className={`text-lg font-bold ${bad ? 'text-rose-600' : ''}`}>{value}</div>{hint && <div className="text-[11px] text-slate-400">{hint}</div>}</div>
 )
+
+// Work month: from the 13th of a month to the 12th of the next one.
+function monthPeriod(today: string) {
+  const [y, m, d] = today.split('-').map(Number)
+  const start = new Date(Date.UTC(y, m - 1 - (d < 13 ? 1 : 0), 13, 12))
+  const end = new Date(Date.UTC(start.getUTCFullYear(), start.getUTCMonth() + 1, 12, 12))
+  const days: string[] = []
+  for (let t = start.getTime(); t <= end.getTime(); t += 864e5) days.push(new Date(t).toISOString().slice(0, 10))
+  return { days }
+}
+const dm = (d: string) => `${d.slice(8, 10)}/${d.slice(5, 7)}`
+const dayLabel = (d: string) => `${new Date(d + 'T12:00:00Z').toLocaleDateString('en-GB', { weekday: 'short', timeZone: 'UTC' })} ${dm(d)}`
