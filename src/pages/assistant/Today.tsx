@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { CheckCircle2, LogIn, LogOut, Minus, Plus } from 'lucide-react'
+import MyWeek from '../../components/MyWeek'
 import { supabase } from '../../lib/supabase'
 import { useAuth } from '../../lib/auth'
 import { useLoad } from '../../lib/hooks'
@@ -47,6 +48,7 @@ export default function AssistantToday() {
   return (
     <>
       <PageHeader title={`Hi ${me.full_name.split(' ')[0]} 👋`} subtitle={<>Today's schedule: {todays ? shiftBadge(todays.shift) : <Link to="/my-schedule" className="text-brand-700 underline">not set, choose your schedule</Link>}</>} />
+      <MyWeek />
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-6">
         <Stat label="Resolved this week" value={weekRes} />
         <Stat label="Resolved this month" value={monthRes} />

@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { AlertTriangle, CheckCircle2, Clock, LogIn, Plus, Trash2, Users } from 'lucide-react'
+import MyWeek from '../../components/MyWeek'
 import { supabase } from '../../lib/supabase'
 import { isCovered, reviewsNeeded, reviewLabel } from '../../lib/coverage'
 import { useAuth } from '../../lib/auth'
@@ -54,7 +55,7 @@ export default function SupervisorShift() {
     else if (error) setErr(error.message); else { setOk(msg); reload() }
   }
 
-  const header = (
+  const header = (<>
     <PageHeader title="My Shift" subtitle="Check in, send updates during the shift, record every review, then submit the final report."
       actions={<>
         <select className="input !w-auto" value={workDate} onChange={(e) => setWorkDate(e.target.value)}>
@@ -62,7 +63,8 @@ export default function SupervisorShift() {
         </select>
         <select className="input !w-auto" value={shift} onChange={(e) => setShift(e.target.value as any)}><option value="morning">Morning</option><option value="night">Night</option></select>
       </>} />
-  )
+    <MyWeek />
+  </>)
   if (loading || !data || team.loading) return <>{header}<Loading /></>
 
   if (!data.ss) return (
