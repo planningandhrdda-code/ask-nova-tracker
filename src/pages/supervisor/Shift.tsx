@@ -112,7 +112,7 @@ export default function SupervisorShift() {
         <Card title="Coverage (my assistants)" actions={!done && <button className="btn-primary !py-1" onClick={() => setReviewFor('')}><Plus size={14} /> Add review</button>}>
           <p className="text-xs text-slate-500 -mt-1 mb-4">Review at least <b>half</b> of each assistant's resolved chats. Green = done.</p>
           {!mine.length ? <Empty>{data.onShift.length ? 'All assistants on this shift were taken by other supervisors.' : 'No assistants scheduled or checked in for this shift yet.'}</Empty> : (
-            <table className="tbl -mx-5 -my-5"><thead><tr><th>Assistant</th><th>Check-in</th><th>Reviewed / resolved</th><th>Report</th><th /></tr></thead>
+            <div className="overflow-x-auto -mx-5 -my-5"><table className="tbl"><thead><tr><th>Assistant</th><th>Check-in</th><th>Reviewed / resolved</th><th>Report</th><th /></tr></thead>
               <tbody>{mine.map((id) => {
                 const recs = data.records.filter((r: any) => r.assistant_id === id)
                 const a = data.att.find((x: any) => x.user_id === id)
@@ -125,7 +125,7 @@ export default function SupervisorShift() {
                   <td>{rep ? `${rep.chats_resolved} resolved` : resolvedOf(id) != null ? `${resolvedOf(id)} so far` : '—'}</td>
                   <td>{!done && <button className="text-xs text-brand-700 underline" onClick={() => setReviewFor(id)}>Review</button>}</td>
                 </tr>
-              })}</tbody></table>
+              })}</tbody></table></div>
           )}
         </Card>
 

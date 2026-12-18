@@ -166,9 +166,9 @@ export default function MySchedule() {
 
       <Card title="My change requests" className="mt-6">
         {!data.requests.length ? <p className="text-sm text-slate-400">None.</p> : (
-          <table className="tbl"><thead><tr><th>Date</th><th>From</th><th>To</th><th>Reason</th><th>Status</th></tr></thead>
+          <div className="overflow-x-auto"><table className="tbl"><thead><tr><th>Date</th><th>From</th><th>To</th><th>Reason</th><th>Status</th></tr></thead>
             <tbody>{data.requests.map((r: any) => <tr key={r.id}><td>{fmtDate(r.work_date)}</td><td>{shiftBadge(r.from_shift)}</td><td>{shiftBadge(r.to_shift)}</td><td>{r.reason}</td>
-              <td><Badge tone={r.status === 'approved' ? 'green' : r.status === 'rejected' ? 'red' : 'amber'}>{r.status}</Badge></td></tr>)}</tbody></table>
+              <td><Badge tone={r.status === 'approved' ? 'green' : r.status === 'rejected' ? 'red' : 'amber'}>{r.status}</Badge></td></tr>)}</tbody></table></div>
         )}
       </Card>
       <ChangeRequest req={req} onClose={() => setReq(null)} onDone={() => { setReq(null); reload(); setMsg('Request sent to the manager.') }} userId={me.id} />

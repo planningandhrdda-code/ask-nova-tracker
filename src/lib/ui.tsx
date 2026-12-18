@@ -14,9 +14,9 @@ export function PageHeader({ title, subtitle, actions }: { title: string; subtit
 
 export function Card({ title, actions, children, className = '' }: { title?: ReactNode; actions?: ReactNode; children: ReactNode; className?: string }) {
   return (
-    <section className={`card ${className}`}>
+    <section className={`card min-w-0 ${className}`}>
       {(title || actions) && (
-        <div className="flex items-center justify-between gap-2 px-5 py-3 border-b border-slate-100">
+        <div className="flex flex-wrap items-center justify-between gap-2 px-5 py-3 border-b border-slate-100">
           <h2 className="font-semibold text-slate-800">{title}</h2>
           {actions}
         </div>

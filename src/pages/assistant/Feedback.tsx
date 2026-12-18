@@ -34,9 +34,9 @@ export default function Feedback() {
         </Card>
         <Card title="Lesson discussions">
           {!data.disc.length ? <Empty>No discussion records yet.</Empty> : (
-            <table className="tbl"><thead><tr><th>Session</th><th>Lesson</th><th>Attended</th><th>Participation</th></tr></thead>
+            <div className="overflow-x-auto"><table className="tbl"><thead><tr><th>Session</th><th>Lesson</th><th>Attended</th><th>Participation</th></tr></thead>
               <tbody>{data.disc.map((d: any, i: number) => <tr key={i}><td>{fmtDateTime(d.discussion_sessions?.held_at)}</td><td>{d.discussion_sessions?.lessons?.title}</td>
-                <td>{d.attended ? <Badge tone="green">Yes</Badge> : <Badge tone="red">No</Badge>}</td><td>{d.participation ? `${d.participation}/5` : '—'}</td></tr>)}</tbody></table>
+                <td>{d.attended ? <Badge tone="green">Yes</Badge> : <Badge tone="red">No</Badge>}</td><td>{d.participation ? `${d.participation}/5` : '—'}</td></tr>)}</tbody></table></div>
           )}
         </Card>
       </div>

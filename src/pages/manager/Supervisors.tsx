@@ -211,9 +211,9 @@ export default function Supervisors() {
 
       <Card title="Spot checks" className="mt-6">
         {!data.spots.length ? <Empty>No spot checks sent.</Empty> : (
-          <table className="tbl -m-5"><thead><tr><th>Sent</th><th>Supervisor</th><th>Question</th><th>Answer</th><th>Answered</th></tr></thead>
+          <div className="overflow-x-auto -m-5"><table className="tbl"><thead><tr><th>Sent</th><th>Supervisor</th><th>Question</th><th>Answer</th><th>Answered</th></tr></thead>
             <tbody>{data.spots.map((s: any) => <tr key={s.id}><td>{fmtDateTime(s.sent_at)}</td><td>{people[s.supervisor_id]?.full_name}</td><td className="max-w-xs">{s.question}</td><td className="max-w-xs">{s.response ?? '—'}</td>
-              <td>{s.responded_at ? <Badge tone={s.responded_at <= s.due_at ? 'green' : 'amber'}>{fmtTime(s.responded_at)}</Badge> : new Date(s.due_at) < new Date() ? <Badge tone="red">No answer</Badge> : <Badge>Waiting</Badge>}</td></tr>)}</tbody></table>
+              <td>{s.responded_at ? <Badge tone={s.responded_at <= s.due_at ? 'green' : 'amber'}>{fmtTime(s.responded_at)}</Badge> : new Date(s.due_at) < new Date() ? <Badge tone="red">No answer</Badge> : <Badge>Waiting</Badge>}</td></tr>)}</tbody></table></div>
         )}
       </Card>
 

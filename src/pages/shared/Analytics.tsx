@@ -79,7 +79,7 @@ export default function Analytics() {
             <Bar dataKey="perShift" name="Avg resolved / shift" fill="#7c3aed" radius={[4, 4, 0, 0]} /></BarChart></ResponsiveContainer>
         </Card>
       </div>
-      <Card title="Assistants" actions={<div className="flex gap-2">
+      <Card title="Assistants" actions={<div className="flex flex-wrap gap-2">
         <select className="input !py-1 !w-auto" value={sort} onChange={(e) => setSort(e.target.value as any)}><option value="resolved">Sort: resolved</option><option value="avg">Sort: avg/shift</option><option value="name">Sort: name</option></select>
         <button className="btn-secondary !py-1" onClick={() => exportExcel(`productivity-${from}-to-${to}`, [{ name: 'Assistants', rows: tableRows }, { name: 'Daily reports', rows: data.reports.map((r: any) => ({ Date: r.work_date, Shift: r.shift, Assistant: people[r.assistant_id]?.full_name, 'Resolved chats': r.chats_resolved, Notes: r.notes })) }])}>Excel</button>
         <button className="btn-secondary !py-1" onClick={() => exportPdf(`productivity-${from}-to-${to}`, 'Assistant productivity', tableRows, `${from} to ${to}`)}>PDF</button>
