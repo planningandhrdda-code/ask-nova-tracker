@@ -90,10 +90,12 @@ export default function SupervisorShift() {
   // Coverage counts the reviews of every supervisor on this shift (so a time split shares the work).
   const reviewedOf = (id: string) => data.teamRecs.filter((r: any) => r.assistant_id === id).reduce((t: number, r: any) => t + r.chat_reviews.length, 0)
   const resolvedOf = (id: string) => (data.reps.find((x: any) => x.assistant_id === id) ?? data.live.find((x: any) => x.assistant_id === id))?.chats_resolved
-  const supervised = new Set(data.onShift.filter((id: string) => isCovered(reviewedOf(id), resolvedOf(id))))
+  // Only assistants (supervisors also have schedule entries now).
+  const onShift: string[] = data.onShift.filter((id: string) => people[id]?.role === 'assistant')
+  const supervised = new Set(onShift.filter((id: string) => isCovered(reviewedOf(id), resolvedOf(id))))
   const chatsReviewed = data.records.reduce((s: number, r: any) => s + r.chat_reviews.length, 0)
   // My assistants = the ones I took, plus anyone no supervisor has taken yet
-  const mine = data.onShift.filter((id) => !data.assigned[id] || data.assigned[id] === me.id)
+  const mine = onShift.filter((id) => !data.assigned[id] || data.assigned[id] === me.id)
   const notSupervised = mine.filter((id) => !supervised.has(id))
 
   return (
@@ -113,7 +115,7 @@ export default function SupervisorShift() {
 
       <CoverHours ss={ss} shift={shift} others={data.others} people={people} done={done} onSaved={() => { setOk('Your hours were saved.'); reload() }} onError={setErr} />
 
-      <SplitAssistants onShift={data.onShift} assigned={data.assigned} otherSups={data.otherSups} people={people} me={me.id} done={done}
+      <SplitAssistants onShift={onShift} assigned={data.assigned} otherSups={data.otherSups} people={people} me={me.id} done={done}
         workDate={workDate} shift={shift} run={run} />
 
       <div className="grid lg:grid-cols-2 gap-6">
@@ -121,7 +123,7 @@ export default function SupervisorShift() {
 
         <Card title="Coverage (my assistants)" actions={!done && <button className="btn-primary !py-1" onClick={() => setReviewFor('')}><Plus size={14} /> Add review</button>}>
           <p className="text-xs text-slate-500 -mt-1 mb-4">Review at least <b>half</b> of each assistant's resolved chats. Green = done. Reviews by the other supervisor on this shift count too.</p>
-          {!mine.length ? <Empty>{data.onShift.length ? 'All assistants on this shift were taken by other supervisors.' : 'No assistants scheduled or checked in for this shift yet.'}</Empty> : (
+          {!mine.length ? <Empty>{onShift.length ? 'All assistants on this shift were taken by other supervisors.' : 'No assistants scheduled or checked in for this shift yet.'}</Empty> : (
             <div className="overflow-x-auto -mx-5 -my-5"><table className="tbl"><thead><tr><th>Assistant</th><th>Check-in</th><th>Reviewed / resolved</th><th>Report</th><th /></tr></thead>
               <tbody>{mine.map((id) => {
                 const recs = data.records.filter((r: any) => r.assistant_id === id)
