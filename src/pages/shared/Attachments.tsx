@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react'
-import { ArrowLeft, ChevronRight, Download, ExternalLink, FileText, Folder, FolderPlus, Pencil, Trash2, Upload } from 'lucide-react'
+import { ArrowLeft, ChevronRight, Download, File, FileArchive, FileAudio, FileImage, FileSpreadsheet, FileText, FileVideo, Folder, FolderPlus, Pencil, Presentation, Trash2, Upload } from 'lucide-react'
 import { supabase } from '../../lib/supabase'
 import { useAuth } from '../../lib/auth'
 import { useLoad } from '../../lib/hooks'
@@ -105,51 +105,35 @@ export default function Attachments() {
           {f.id === folder.id ? <b>{f.name}</b> : <button className="text-brand-700 hover:underline" onClick={() => setFolderId(f.id)}>{f.name}</button>}</span>)}
       </div>}
 
-      {!folder && !subfolders.length && <Card><Empty>No folders yet.</Empty></Card>}
-      {subfolders.length > 0 && (
-        <div className="grid grid-cols-[repeat(auto-fill,minmax(200px,1fr))] gap-3 mb-6">
+      {folder && isManager && <div className="flex flex-wrap gap-2 mb-4">
+        <input ref={fileInput} type="file" multiple className="hidden" onChange={(e) => upload(e.target.files)} />
+        <button className="btn-primary" disabled={!!busy} onClick={() => fileInput.current?.click()}><Upload size={16} /> Upload files</button>
+      </div>}
+      {busy && <p className="text-sm text-brand-700 mb-3">{busy}…</p>}
+
+      {!subfolders.length && !(folder && filesOf(folder.id).length) ? (
+        <Card><Empty>{folder ? <>This folder is empty.{isManager && ' Upload files or make a folder inside it.'}</> : 'No folders yet.'}</Empty></Card>
+      ) : (
+        <div className="grid grid-cols-[repeat(auto-fill,minmax(150px,1fr))] gap-3">
           {subfolders.map((f: any) => { const nf = childrenOf(f.id).length, nfi = filesOf(f.id).length; return (
-            <div key={f.id} className="card p-4 hover:border-brand-500 cursor-pointer transition" onClick={() => setFolderId(f.id)}>
-              <div className="flex items-start justify-between gap-2">
-                <Folder size={36} className="text-amber-500 fill-amber-100" />
-                {isManager && <div className="flex gap-1" onClick={(e) => e.stopPropagation()}>
-                  <button className="p-1 text-slate-400 hover:text-slate-700" title="Rename" onClick={() => setNaming({ id: f.id, name: f.name })}><Pencil size={14} /></button>
-                  <button className="p-1 text-slate-400 hover:text-rose-600" title="Delete" onClick={() => removeFolder(f)}><Trash2 size={14} /></button>
-                </div>}
-              </div>
-              <div className="font-semibold mt-2 break-words">{f.name}</div>
-              <div className="text-xs text-slate-500">{nf ? `${nf} folder${nf === 1 ? '' : 's'} · ` : ''}{nfi} file{nfi === 1 ? '' : 's'}</div>
-            </div>
+            <Tile key={f.id} onOpen={() => setFolderId(f.id)} icon={<Folder size={56} strokeWidth={1.5} className="text-amber-500 fill-amber-200" />}
+              name={f.name} meta={`${nf ? `${nf} folder${nf === 1 ? '' : 's'} · ` : ''}${nfi} file${nfi === 1 ? '' : 's'}`}
+              actions={isManager && <>
+                <IconBtn title="Rename" onClick={() => setNaming({ id: f.id, name: f.name })}><Pencil size={14} /></IconBtn>
+                <IconBtn title="Delete" danger onClick={() => removeFolder(f)}><Trash2 size={14} /></IconBtn>
+              </>} />
+          ) })}
+          {folder && filesOf(folder.id).map((f: any) => { const t = fileType(f.name); return (
+            <Tile key={f.id} onOpen={() => open(f, false)} name={f.name} meta={`${size(f.size)} · ${fmtDate(f.created_at.slice(0, 10)).split(' ').slice(1).join(' ')}`}
+              icon={<div className="relative"><t.Icon size={52} strokeWidth={1.4} className={t.color} />
+                <span className={`absolute -bottom-1 left-1/2 -translate-x-1/2 rounded px-1.5 text-[10px] font-bold text-white ${t.badge}`}>{t.label}</span></div>}
+              actions={<>
+                <IconBtn title="Download" onClick={() => open(f, true)}><Download size={14} /></IconBtn>
+                {isManager && <IconBtn title="Rename" onClick={() => setRenaming({ f, name: f.name })}><Pencil size={14} /></IconBtn>}
+                {isManager && <IconBtn title="Delete" danger onClick={() => removeFile(f)}><Trash2 size={14} /></IconBtn>}
+              </>} />
           ) })}
         </div>
-      )}
-
-      {folder && (
-        <Card title={<span className="flex items-center gap-2"><Folder size={18} className="text-amber-500" /> Files in {folder.name}</span>}
-          actions={isManager && <>
-            <input ref={fileInput} type="file" multiple className="hidden" onChange={(e) => upload(e.target.files)} />
-            <button className="btn-primary !py-1" disabled={!!busy} onClick={() => fileInput.current?.click()}><Upload size={15} /> Upload files</button>
-          </>}>
-          {busy && <p className="text-sm text-brand-700 mb-3">{busy}…</p>}
-          {!filesOf(folder.id).length ? <Empty>No files in this folder yet.{isManager && ' Press "Upload files" to add PDFs, images or any other file.'}</Empty> : (
-            <div className="overflow-x-auto -m-5"><table className="tbl">
-              <thead><tr><th>File</th><th className="hidden sm:table-cell">Size</th><th className="hidden sm:table-cell">Added</th><th /></tr></thead>
-              <tbody>{filesOf(folder.id).map((f: any) => (
-                <tr key={f.id}>
-                  <td><button className="flex items-center gap-2 text-left font-medium hover:text-brand-700" onClick={() => open(f, false)}><FileText size={16} className="text-slate-400 shrink-0" /><span className="break-words min-w-0">{f.name}<span className="block sm:hidden text-xs font-normal text-slate-400">{size(f.size)} · {fmtDate(f.created_at.slice(0, 10))}</span></span></button></td>
-                  <td className="whitespace-nowrap text-slate-500 hidden sm:table-cell">{size(f.size)}</td>
-                  <td className="whitespace-nowrap text-slate-500 hidden sm:table-cell">{fmtDate(f.created_at.slice(0, 10))}</td>
-                  <td className="whitespace-nowrap text-right">
-                    <button className="p-1.5 text-slate-500 hover:text-brand-700" title="Open" onClick={() => open(f, false)}><ExternalLink size={16} /></button>
-                    <button className="p-1.5 text-slate-500 hover:text-brand-700" title="Download" onClick={() => open(f, true)}><Download size={16} /></button>
-                    {isManager && <button className="p-1.5 text-slate-400 hover:text-slate-700" title="Rename" onClick={() => setRenaming({ f, name: f.name })}><Pencil size={16} /></button>}
-                    {isManager && <button className="p-1.5 text-slate-400 hover:text-rose-600" title="Delete" onClick={() => removeFile(f)}><Trash2 size={16} /></button>}
-                  </td>
-                </tr>
-              ))}</tbody>
-            </table></div>
-          )}
-        </Card>
       )}
 
       <Modal open={!!renaming} onClose={() => setRenaming(null)} title="Rename file">
@@ -167,4 +151,31 @@ export default function Attachments() {
       </Modal>
     </>
   )
+}
+
+function Tile({ icon, name, meta, actions, onOpen }: { icon: React.ReactNode; name: string; meta: string; actions?: React.ReactNode; onOpen: () => void }) {
+  return (
+    <div className="card group relative flex flex-col items-center text-center p-3 pt-5 cursor-pointer hover:border-brand-500 hover:shadow-md transition" onClick={onOpen} title={name}>
+      <div className="h-16 flex items-center justify-center">{icon}</div>
+      <div className="mt-2 text-sm font-medium leading-snug line-clamp-2 break-words w-full">{name}</div>
+      <div className="text-[11px] text-slate-400 mt-0.5">{meta}</div>
+      {actions && <div className="flex gap-0.5 mt-2" onClick={(e) => e.stopPropagation()}>{actions}</div>}
+    </div>
+  )
+}
+function IconBtn({ title, onClick, danger, children }: { title: string; onClick: () => void; danger?: boolean; children: React.ReactNode }) {
+  return <button title={title} onClick={onClick} className={`p-1.5 rounded-md text-slate-400 hover:bg-slate-100 ${danger ? 'hover:text-rose-600' : 'hover:text-slate-700'}`}>{children}</button>
+}
+function fileType(name: string) {
+  const ext = (name.includes('.') ? name.slice(name.lastIndexOf('.') + 1) : '').toLowerCase()
+  const t = (Icon: any, color: string, badge: string) => ({ Icon, color, badge, label: (ext || 'file').toUpperCase().slice(0, 4) })
+  if (ext === 'pdf') return t(FileText, 'text-rose-500 fill-rose-50', 'bg-rose-500')
+  if (['doc', 'docx', 'rtf', 'odt', 'txt'].includes(ext)) return t(FileText, 'text-blue-600 fill-blue-50', 'bg-blue-600')
+  if (['xls', 'xlsx', 'csv', 'ods'].includes(ext)) return t(FileSpreadsheet, 'text-emerald-600 fill-emerald-50', 'bg-emerald-600')
+  if (['ppt', 'pptx', 'odp', 'key'].includes(ext)) return t(Presentation, 'text-orange-500 fill-orange-50', 'bg-orange-500')
+  if (['png', 'jpg', 'jpeg', 'gif', 'webp', 'heic', 'svg'].includes(ext)) return t(FileImage, 'text-violet-500 fill-violet-50', 'bg-violet-500')
+  if (['mp4', 'mov', 'avi', 'mkv', 'webm'].includes(ext)) return t(FileVideo, 'text-pink-500 fill-pink-50', 'bg-pink-500')
+  if (['mp3', 'wav', 'm4a', 'ogg'].includes(ext)) return t(FileAudio, 'text-cyan-600 fill-cyan-50', 'bg-cyan-600')
+  if (['zip', 'rar', '7z'].includes(ext)) return t(FileArchive, 'text-yellow-600 fill-yellow-50', 'bg-yellow-600')
+  return t(File, 'text-slate-500 fill-slate-50', 'bg-slate-500')
 }
