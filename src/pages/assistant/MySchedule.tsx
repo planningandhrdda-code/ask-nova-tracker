@@ -27,6 +27,7 @@ export default function MySchedule() {
   const { profile } = useAuth()
   const me = profile!
   const office = me.role === 'assistant' && me.category === 'on_ground'
+  const isSup = me.role === 'supervisor' // supervisors' nights always end at 3 AM
   const [start, setStart] = useState(addDays(weekStart(todayCairo()), 7))
   const dates = weekDates(start)
   const [msg, setMsg] = useState<string | null>(null)
@@ -51,7 +52,7 @@ export default function MySchedule() {
       const shifts = rows.map((x: any) => x.shift)
       map[d] = shifts.includes('morning') && shifts.includes('night') ? 'both' : shifts[0] ?? ''
       if (office && map[d] === 'morning') map[d] = rows.find((x: any) => x.shift === 'morning')?.work_place === 'home' ? 'home' : 'office'
-      endMap[d] = rows.find((x: any) => x.shift === 'night')?.end_time?.slice(0, 5) ?? '03:00'
+      endMap[d] = isSup ? '03:00' : rows.find((x: any) => x.shift === 'night')?.end_time?.slice(0, 5) ?? '03:00'
     }
     // Office team works every morning except Friday: start them with that when nothing is saved yet.
     if (office && !(e.data ?? []).length) dates.forEach((d, i) => { map[d] = i === 6 ? 'off' : 'office' })
@@ -83,7 +84,7 @@ export default function MySchedule() {
 
   async function save() {
     setErr(null); setMsg(null)
-    const ruleErr = nightRule(dates.filter((d) => draft[d] === 'night' || draft[d] === 'both').map((d) => ends[d]))
+    const ruleErr = isSup ? null : nightRule(dates.filter((d) => draft[d] === 'night' || draft[d] === 'both').map((d) => ends[d]))
     if (ruleErr) return setErr(ruleErr)
     const del = await supabase.from('schedule_entries').delete().eq('user_id', me.id).eq('approved', false).gte('work_date', dates[0]).lte('work_date', dates[6])
     if (del.error) return setErr(del.error.message)
@@ -93,7 +94,7 @@ export default function MySchedule() {
       if (!v) continue
       if (v === 'office' || v === 'home') { rows.push({ user_id: me.id, work_date: d, shift: 'morning', work_place: v, start_time: startTime('morning', v), end_time: '18:00' }); continue }
       const shifts = v === 'both' ? ['morning', 'night'] : [v]
-      for (const sh of shifts) rows.push({ user_id: me.id, work_date: d, shift: sh, start_time: sh === 'off' ? null : startTime(sh), end_time: sh === 'night' ? (ends[d] ?? '03:00') : sh === 'morning' ? '18:00' : null })
+      for (const sh of shifts) rows.push({ user_id: me.id, work_date: d, shift: sh, start_time: sh === 'off' ? null : startTime(sh), end_time: sh === 'night' ? (isSup ? '03:00' : ends[d] ?? '03:00') : sh === 'morning' ? '18:00' : null })
     }
     const { error } = await supabase.from('schedule_entries').insert(rows)
     if (error) setErr(error.message); else { setMsg('Schedule saved. The manager will review it.'); reload() }
@@ -131,7 +132,7 @@ export default function MySchedule() {
                       return <option key={o.v} value={o.v} disabled={full && draft[d] !== o.v}>{o.label}{full ? ' (full)' : ''}</option>
                     })}
                   </select>
-                  {(draft[d] === 'night' || draft[d] === 'both') && (
+                  {!isSup && (draft[d] === 'night' || draft[d] === 'both') && (
                     <label className="block mt-2"><span className="text-[11px] text-slate-500">Night ends at</span>
                     <select className="input !px-2 text-sm" value={ends[d] ?? '03:00'} onChange={(e) => setEnds({ ...ends, [d]: e.target.value })}>
                       <option value="03:00" disabled={isFull(d, 'night3') && ends[d] === '01:00'}>3 AM{isFull(d, 'night3') ? ' (full)' : ''}</option>
@@ -155,7 +156,7 @@ export default function MySchedule() {
           })}
         </div>
         {editable && <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
-          <p className="text-xs text-slate-500">{office ? <>Office team: you work every morning except Friday. For each day choose <b>on ground</b> (at the office, 10 AM) or <b>from home</b> (9 AM), or Off if you have a day off.</> : <>{hasCaps && <>Numbers under each day = places left / total places. Red = full, it can't be chosen. </>}Night shifts: choose to finish at 1 AM or 3 AM. At least one night in every three must end at 3 AM.</>}</p>
+          <p className="text-xs text-slate-500">{office ? <>Office team: you work every morning except Friday. For each day choose <b>on ground</b> (at the office, 10 AM) or <b>from home</b> (9 AM), or Off if you have a day off.</> : <>{hasCaps && <>Numbers under each day = places left / total places. Red = full, it can't be chosen. </>}{isSup ? 'Supervisors: night shifts are 8 PM – 3 AM.' : 'Night shifts: choose to finish at 1 AM or 3 AM. At least one night in every three must end at 3 AM.'}</>}</p>
           <button className="btn-primary" onClick={save}>Save schedule</button></div>}
         {me.role === 'assistant' && (() => {
           const k = editable ? dates.reduce((t, d) => t + (draft[d] === 'both' ? 2 : draft[d] && draft[d] !== 'off' ? 1 : 0), 0) : data.entries.filter((x: any) => x.shift !== 'off').length

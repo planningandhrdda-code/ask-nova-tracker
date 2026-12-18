@@ -83,7 +83,7 @@ export default function TeamSchedule() {
                 return <td key={d} className="text-center">
                   {isManager ? (
                     <select className={`rounded-md text-xs px-1 py-1 border-0 ${xs[0] ? cellStyle[xs[0].shift] : 'bg-white text-slate-300'} ${xs.some((x: any) => !x.approved) ? 'ring-2 ring-amber-400' : ''}`} value={v} onChange={(e) => setCell(p.id, d, e.target.value)}>
-                      <option value="">—</option>{isOffice ? <><option value="office">On ground</option><option value="home">From home</option></> : <option value="morning">Morning</option>}<option value="night">Night → 3</option><option value="night1">Night → 1</option><option value="both">M + N → 3</option><option value="both1">M + N → 1</option><option value="off">Off</option>
+                      <option value="">—</option>{isOffice ? <><option value="office">On ground</option><option value="home">From home</option></> : <option value="morning">Morning</option>}<option value="night">Night → 3</option>{p.role !== 'supervisor' && <option value="night1">Night → 1</option>}<option value="both">M + N → 3</option>{p.role !== 'supervisor' && <option value="both1">M + N → 1</option>}<option value="off">Off</option>
                     </select>
                   ) : xs.length ? xs.map((x: any) => <div key={x.id}><span className={`rounded px-1.5 py-0.5 text-xs ${cellStyle[x.shift]}`}>{x.shift}{x.start_time && x.shift !== 'off' ? ` ${x.start_time.slice(0, 5)}` : ''}{x.shift === 'night' ? `→${nightEndLabel(x.end_time)}` : ''}{x.work_place ? (x.work_place === 'home' ? ' · home' : ' · office') : ''}</span></div>) : <span className="text-slate-300">—</span>}
                 </td>
