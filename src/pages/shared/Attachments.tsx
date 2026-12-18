@@ -16,6 +16,7 @@ export default function Attachments() {
   const isManager = profile!.role === 'manager'
   const [folderId, setFolderId] = useState<string | null>(null)
   const [naming, setNaming] = useState<{ id?: string; name: string } | null>(null)
+  const [renaming, setRenaming] = useState<{ f: any; name: string } | null>(null)
   const [msg, setMsg] = useState<string | null>(null)
   const [err, setErr] = useState<string | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
@@ -75,6 +76,14 @@ export default function Attachments() {
     const { error } = await supabase.from('attachment_folders').delete().eq('id', f.id) // inner folders and file rows go with it
     if (error) setErr(error.message); else { setMsg('Folder deleted.'); if (folderId && ids.includes(folderId)) setFolderId(f.parent_id ?? null); reload() }
   }
+  async function renameFile(e: React.FormEvent) {
+    e.preventDefault(); if (!renaming?.name.trim()) return
+    const ext = renaming.f.name.includes('.') ? renaming.f.name.slice(renaming.f.name.lastIndexOf('.')) : ''
+    let name = renaming.name.trim()
+    if (ext && !name.toLowerCase().endsWith(ext.toLowerCase())) name += ext // keep the file type (e.g. .pdf)
+    const { error } = await supabase.from('student_files').update({ name }).eq('id', renaming.f.id)
+    if (error) setErr(error.message); else { setRenaming(null); setMsg('File renamed.'); reload() }
+  }
   async function saveName(e: React.FormEvent) {
     e.preventDefault(); if (!naming?.name.trim()) return
     const q = naming.id ? supabase.from('attachment_folders').update({ name: naming.name.trim() }).eq('id', naming.id) : supabase.from('attachment_folders').insert({ name: naming.name.trim(), parent_id: folderId })
@@ -133,6 +142,7 @@ export default function Attachments() {
                   <td className="whitespace-nowrap text-right">
                     <button className="p-1.5 text-slate-500 hover:text-brand-700" title="Open" onClick={() => open(f, false)}><ExternalLink size={16} /></button>
                     <button className="p-1.5 text-slate-500 hover:text-brand-700" title="Download" onClick={() => open(f, true)}><Download size={16} /></button>
+                    {isManager && <button className="p-1.5 text-slate-400 hover:text-slate-700" title="Rename" onClick={() => setRenaming({ f, name: f.name })}><Pencil size={16} /></button>}
                     {isManager && <button className="p-1.5 text-slate-400 hover:text-rose-600" title="Delete" onClick={() => removeFile(f)}><Trash2 size={16} /></button>}
                   </td>
                 </tr>
@@ -142,6 +152,13 @@ export default function Attachments() {
         </Card>
       )}
 
+      <Modal open={!!renaming} onClose={() => setRenaming(null)} title="Rename file">
+        <form className="space-y-3" onSubmit={renameFile}>
+          <Field label="File name"><input className="input" autoFocus required value={renaming?.name ?? ''} onChange={(e) => setRenaming({ ...renaming!, name: e.target.value })} /></Field>
+          <p className="text-xs text-slate-500">The file type (like .pdf) is kept automatically.</p>
+          <button className="btn-primary w-full">Save</button>
+        </form>
+      </Modal>
       <Modal open={!!naming} onClose={() => setNaming(null)} title={naming?.id ? 'Rename folder' : folder ? `New folder in ${folder.name}` : 'New folder'}>
         <form className="space-y-3" onSubmit={saveName}>
           <Field label="Folder name"><input className="input" autoFocus required value={naming?.name ?? ''} onChange={(e) => setNaming({ ...naming!, name: e.target.value })} placeholder="e.g. Revision sheets" /></Field>
