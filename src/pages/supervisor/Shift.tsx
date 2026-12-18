@@ -6,7 +6,7 @@ import { isCovered, reviewsNeeded, reviewLabel } from '../../lib/coverage'
 import { useAuth } from '../../lib/auth'
 import { byId, useLoad, useTeam } from '../../lib/hooks'
 import { Badge, Card, Empty, ErrorBox, Field, Loading, Modal, PageHeader, Rating, Stat, Success, shiftBadge } from '../../lib/ui'
-import { addDays, currentShift, fmtDate, fmtTime, minutesSince } from '../../lib/time'
+import { COVER_HOURS, addDays, coverLabel, currentShift, fmtDate, fmtTime, minutesSince } from '../../lib/time'
 
 export default function SupervisorShift() {
   const { profile } = useAuth()
@@ -30,10 +30,12 @@ export default function SupervisorShift() {
       supabase.from('assistant_daily_reports').select('*').eq('work_date', workDate).eq('shift', shift),
       supabase.from('app_settings').select('*').single(),
       supabase.from('shift_assignments').select('assistant_id, supervisor_id').eq('work_date', workDate).eq('shift', shift),
-      supabase.from('supervisor_shifts').select('supervisor_id').eq('work_date', workDate).eq('shift', shift),
+      supabase.from('supervisor_shifts').select('id, supervisor_id, final_submitted_at, cover_from, cover_to').eq('work_date', workDate).eq('shift', shift),
       supabase.from('live_counts').select('assistant_id, chats_resolved').eq('work_date', workDate).eq('shift', shift),
     ])
-    let updates: any[] = [], records: any[] = [], spots: any[] = []
+    let updates: any[] = [], records: any[] = [], spots: any[] = [], teamRecs: any[] = []
+    const shiftIds = (sups.data ?? []).map((x: any) => x.id)
+    if (shiftIds.length) teamRecs = (await supabase.from('supervision_records').select('assistant_id, supervisor_shift_id, chat_reviews(id)').in('supervisor_shift_id', shiftIds)).data ?? []
     if (ss) {
       const [u, r, s] = await Promise.all([
         supabase.from('supervisor_updates').select('*').eq('supervisor_shift_id', ss.id).order('created_at', { ascending: false }),
@@ -43,9 +45,12 @@ export default function SupervisorShift() {
       updates = u.data ?? []; records = r.data ?? []; spots = s.data ?? []
     }
     const onShift = Array.from(new Set([...(sched.data ?? []).map((x: any) => x.user_id), ...(att.data ?? []).map((x: any) => x.user_id)]))
-    const assigned: Record<string, string> = Object.fromEntries((asg.data ?? []).map((x: any) => [x.assistant_id, x.supervisor_id]))
-    const otherSups = (sups.data ?? []).map((x: any) => x.supervisor_id).filter((id: string) => id !== me.id)
-    return { ss, onShift, assigned, otherSups, att: att.data ?? [], reps: reps.data ?? [], live: lc.data ?? [], updates, records, spots, settings: settings.data }
+    // A supervisor who already submitted the final report (time split: their hours ended) hands their assistants over.
+    const finished = new Set((sups.data ?? []).filter((x: any) => x.final_submitted_at && x.supervisor_id !== me.id).map((x: any) => x.supervisor_id))
+    const assigned: Record<string, string> = Object.fromEntries((asg.data ?? []).filter((x: any) => !finished.has(x.supervisor_id)).map((x: any) => [x.assistant_id, x.supervisor_id]))
+    const otherSups = (sups.data ?? []).map((x: any) => x.supervisor_id).filter((id: string) => id !== me.id && !finished.has(id))
+    const others = (sups.data ?? []).filter((x: any) => x.supervisor_id !== me.id)
+    return { ss, onShift, assigned, otherSups, others, teamRecs, att: att.data ?? [], reps: reps.data ?? [], live: lc.data ?? [], updates, records, spots, settings: settings.data }
   }, [workDate, shift])
 
   async function run(fn: () => PromiseLike<{ error: any }>, msg: string) {
@@ -82,7 +87,8 @@ export default function SupervisorShift() {
   const sinceLast = minutesSince(lastUpdate)
   const overdue = !done && sinceLast > interval + (data.settings?.update_grace_minutes ?? 15)
   // Supervised = at least 50% of the assistant's resolved chats reviewed.
-  const reviewedOf = (id: string) => data.records.filter((r: any) => r.assistant_id === id).reduce((t: number, r: any) => t + r.chat_reviews.length, 0)
+  // Coverage counts the reviews of every supervisor on this shift (so a time split shares the work).
+  const reviewedOf = (id: string) => data.teamRecs.filter((r: any) => r.assistant_id === id).reduce((t: number, r: any) => t + r.chat_reviews.length, 0)
   const resolvedOf = (id: string) => (data.reps.find((x: any) => x.assistant_id === id) ?? data.live.find((x: any) => x.assistant_id === id))?.chats_resolved
   const supervised = new Set(data.onShift.filter((id: string) => isCovered(reviewedOf(id), resolvedOf(id))))
   const chatsReviewed = data.records.reduce((s: number, r: any) => s + r.chat_reviews.length, 0)
@@ -105,6 +111,8 @@ export default function SupervisorShift() {
       </div>
       {overdue && <div className="rounded-lg bg-rose-50 text-rose-700 px-4 py-3 mb-6 flex items-center gap-2"><AlertTriangle size={18} /> Your periodic update is overdue. Send one now.</div>}
 
+      <CoverHours ss={ss} shift={shift} others={data.others} people={people} done={done} onSaved={() => { setOk('Your hours were saved.'); reload() }} onError={setErr} />
+
       <SplitAssistants onShift={data.onShift} assigned={data.assigned} otherSups={data.otherSups} people={people} me={me.id} done={done}
         workDate={workDate} shift={shift} run={run} />
 
@@ -112,7 +120,7 @@ export default function SupervisorShift() {
         {!done && <UpdateForm onShift={mine} att={data.att} people={people} shiftId={ss.id} onDone={() => { setOk('Update sent.'); reload() }} interval={interval} sinceLast={sinceLast} />}
 
         <Card title="Coverage (my assistants)" actions={!done && <button className="btn-primary !py-1" onClick={() => setReviewFor('')}><Plus size={14} /> Add review</button>}>
-          <p className="text-xs text-slate-500 -mt-1 mb-4">Review at least <b>half</b> of each assistant's resolved chats. Green = done.</p>
+          <p className="text-xs text-slate-500 -mt-1 mb-4">Review at least <b>half</b> of each assistant's resolved chats. Green = done. Reviews by the other supervisor on this shift count too.</p>
           {!mine.length ? <Empty>{data.onShift.length ? 'All assistants on this shift were taken by other supervisors.' : 'No assistants scheduled or checked in for this shift yet.'}</Empty> : (
             <div className="overflow-x-auto -mx-5 -my-5"><table className="tbl"><thead><tr><th>Assistant</th><th>Check-in</th><th>Reviewed / resolved</th><th>Report</th><th /></tr></thead>
               <tbody>{mine.map((id) => {
@@ -122,7 +130,7 @@ export default function SupervisorShift() {
                 return <tr key={id}>
                   <td className="font-medium">{people[id]?.full_name}{!data.assigned[id] && <span className="ml-1 text-[10px] text-slate-400">(not taken)</span>}</td>
                   <td>{a ? fmtTime(a.check_in_at) : <Badge tone="red">No</Badge>}</td>
-                  <td>{(() => { const n = recs.reduce((s: number, r: any) => s + r.chat_reviews.length, 0)
+                  <td>{(() => { const n = reviewedOf(id); void recs
                     return <Badge tone={isCovered(n, resolvedOf(id)) ? 'green' : n ? 'amber' : 'red'}>{reviewLabel(n, resolvedOf(id))}</Badge> })()}</td>
                   <td>{rep ? `${rep.chats_resolved} resolved` : resolvedOf(id) != null ? `${resolvedOf(id)} so far` : '—'}</td>
                   <td>{!done && <button className="text-xs text-brand-700 underline" onClick={() => setReviewFor(id)}>Review</button>}</td>
@@ -153,6 +161,32 @@ export default function SupervisorShift() {
     </>
   )
 }
+
+function CoverHours({ ss, shift, others, people, done, onSaved, onError }: any) {
+  const hours: string[] = COVER_HOURS[shift as 'morning' | 'night']
+  const [from, setFrom] = useState<string>((ss.cover_from ?? hours[0]).slice(0, 5))
+  const [to, setTo] = useState<string>((ss.cover_to ?? hours[hours.length - 1]).slice(0, 5))
+  const [busy, setBusy] = useState(false)
+  async function save(f: string | null, t: string | null) {
+    setBusy(true)
+    const { error } = await supabase.from('supervisor_shifts').update({ cover_from: f, cover_to: t }).eq('id', ss.id)
+    setBusy(false); if (error) onError(error.message); else onSaved()
+  }
+  const whole = f0(from) === hours[0] && f0(to) === hours[hours.length - 1]
+  return (
+    <Card className="mb-6" title={<span className="flex items-center gap-2"><Clock size={16} /> My hours <span className="text-xs font-normal text-slate-500">· {coverLabel(ss)}</span></span>}>
+      <p className="text-xs text-slate-500 -mt-1 mb-3">Splitting the shift by time with another supervisor? Choose the hours you cover. Hourly updates are only expected in your hours, and when you submit your final report your assistants pass to the supervisor who is still on shift.</p>
+      {others.length > 0 && <div className="text-xs text-slate-600 mb-3">Also on this shift: {others.map((o: any) => <span key={o.id} className="mr-3"><b>{people[o.supervisor_id]?.full_name}</b> ({coverLabel(o)}{o.final_submitted_at ? ', finished' : ''})</span>)}</div>}
+      {done ? null : <div className="flex flex-wrap items-end gap-2">
+        <label className="text-xs text-slate-500">From<select className="input !py-1 mt-1" value={from} onChange={(e) => setFrom(e.target.value)}>{hours.slice(0, -1).map((h) => <option key={h}>{h}</option>)}</select></label>
+        <label className="text-xs text-slate-500">To<select className="input !py-1 mt-1" value={to} onChange={(e) => setTo(e.target.value)}>{hours.slice(1).map((h) => <option key={h}>{h}</option>)}</select></label>
+        <button className="btn-primary !py-1.5" disabled={busy || hours.indexOf(to) <= hours.indexOf(from)} onClick={() => whole ? save(null, null) : save(from, to)}>Save my hours</button>
+        {(ss.cover_from || ss.cover_to) && <button className="btn-secondary !py-1.5" disabled={busy} onClick={() => { setFrom(hours[0]); setTo(hours[hours.length - 1]); save(null, null) }}>Whole shift</button>}
+      </div>}
+    </Card>
+  )
+}
+const f0 = (t: string) => t.slice(0, 5)
 
 function SplitAssistants({ onShift, assigned, otherSups, people, me, done, workDate, shift, run }: any) {
   const [open, setOpen] = useState(true)

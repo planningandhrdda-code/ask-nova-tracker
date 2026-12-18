@@ -80,3 +80,17 @@ export function nightRule(ends: (string | null | undefined)[], threeFull: boolea
   const need = Math.min(Math.ceil(n / 3), possible)
   return late >= need ? null : `You have ${n} night shift${n > 1 ? 's' : ''}: at least ${need} must end at 3 AM (one in every three nights, unless 3 AM is full).`
 }
+
+// Supervisor cover hours inside a shift (time split, e.g. 8 PM-12 AM then 12-3 AM). Null = whole shift.
+const SHIFT_BOUNDS = { morning: ['09:00', '18:00'], night: ['20:00', '03:00'] } as const
+export function shiftTs(date: string, shift: string, t: string) {
+  const day = shift === 'night' && Number(t.slice(0, 2)) < 12 ? addDays(date, 1) : date
+  return new Date(`${day}T${t.slice(0, 5)}:00+02:00`)
+}
+export function coverWindow(s: { work_date: string; shift: string; cover_from?: string | null; cover_to?: string | null }) {
+  const b = SHIFT_BOUNDS[s.shift as 'morning' | 'night'] ?? SHIFT_BOUNDS.morning
+  return { start: shiftTs(s.work_date, s.shift, s.cover_from ?? b[0]), end: shiftTs(s.work_date, s.shift, s.cover_to ?? b[1]), split: !!(s.cover_from || s.cover_to) }
+}
+export const coverLabel = (s: { cover_from?: string | null; cover_to?: string | null }) =>
+  s.cover_from || s.cover_to ? `${(s.cover_from ?? '').slice(0, 5)} – ${(s.cover_to ?? '').slice(0, 5)}` : 'Whole shift'
+export const COVER_HOURS = { morning: ['09:00', '10:00', '11:00', '12:00', '13:00', '14:00', '15:00', '16:00', '17:00', '18:00'], night: ['20:00', '21:00', '22:00', '23:00', '00:00', '01:00', '02:00', '03:00'] }

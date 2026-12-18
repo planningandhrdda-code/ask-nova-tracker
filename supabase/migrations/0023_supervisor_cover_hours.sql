@@ -1,0 +1,1 @@
+-- applied via MCP: cover_from/cover_to on supervisor_shifts, run_alerts handover rule, manager update policy
