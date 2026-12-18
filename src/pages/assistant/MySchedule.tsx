@@ -84,7 +84,8 @@ export default function MySchedule() {
 
   async function save() {
     setErr(null); setMsg(null)
-    const ruleErr = isSup ? null : nightRule(dates.filter((d) => draft[d] === 'night' || draft[d] === 'both').map((d) => ends[d]))
+    const nights = dates.filter((d) => draft[d] === 'night' || draft[d] === 'both')
+    const ruleErr = isSup ? null : nightRule(nights.map((d) => ends[d]), nights.map((d) => isFull(d, 'night3')))
     if (ruleErr) return setErr(ruleErr)
     const del = await supabase.from('schedule_entries').delete().eq('user_id', me.id).eq('approved', false).gte('work_date', dates[0]).lte('work_date', dates[6])
     if (del.error) return setErr(del.error.message)
@@ -156,7 +157,7 @@ export default function MySchedule() {
           })}
         </div>
         {editable && <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
-          <p className="text-xs text-slate-500">{office ? <>Office team: you work every morning except Friday. For each day choose <b>on ground</b> (at the office, 10 AM) or <b>from home</b> (9 AM), or Off if you have a day off.</> : <>{hasCaps && <>Numbers under each day = places left / total places. Red = full, it can't be chosen. </>}{isSup ? 'Supervisors: night shifts are 8 PM – 3 AM.' : 'Night shifts: choose to finish at 1 AM or 3 AM. At least one night in every three must end at 3 AM.'}</>}</p>
+          <p className="text-xs text-slate-500">{office ? <>Office team: you work every morning except Friday. For each day choose <b>on ground</b> (at the office, 10 AM) or <b>from home</b> (9 AM), or Off if you have a day off.</> : <>{hasCaps && <>Numbers under each day = places left / total places. Red = full, it can't be chosen. </>}{isSup ? 'Supervisors: night shifts are 8 PM – 3 AM.' : 'Night shifts: choose to finish at 1 AM or 3 AM. At least one night in every three must end at 3 AM, unless the 3 AM places are full.'}</>}</p>
           <button className="btn-primary" onClick={save}>Save schedule</button></div>}
         {me.role === 'assistant' && (() => {
           const k = editable ? dates.reduce((t, d) => t + (draft[d] === 'both' ? 2 : draft[d] && draft[d] !== 'off' ? 1 : 0), 0) : data.entries.filter((x: any) => x.shift !== 'off').length

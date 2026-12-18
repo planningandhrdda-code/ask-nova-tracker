@@ -43,6 +43,8 @@ export default function TeamSchedule() {
   const pending = data.entries.filter((x: any) => !x.approved)
   const missing = [...(team.data ?? []).filter((p) => p.role === 'supervisor' && p.active), ...assistants].filter((p) => !data.entries.some((x: any) => x.user_id === p.id))
 
+  // 3 AM places full on that night (assistants only), so finishing at 1 AM is allowed.
+  const threeFull = (d: string) => data.cap.night3 > 0 && data.entries.filter((x: any) => x.work_date === d && x.shift === 'night' && !x.end_time?.startsWith('01') && people[x.user_id]?.role === 'assistant' && people[x.user_id]?.category !== 'on_ground').length >= data.cap.night3
   async function setCell(uid: string, d: string, raw: string) {
     await supabase.from('schedule_entries').delete().eq('user_id', uid).eq('work_date', d)
     if (raw === 'office' || raw === 'home') {
@@ -74,7 +76,8 @@ export default function TeamSchedule() {
 
             <tr key={p.id}>
               <td className="whitespace-nowrap"><div className="font-medium">{p.full_name}</div><div className="text-xs text-slate-400">{p.role === 'supervisor' ? 'Supervisor' : `${categoryLabel(p.category)} · ${people[p.discussion_supervisor_id ?? '']?.full_name ?? 'no group'}`}</div>
-                {nightRule(dates.flatMap((d) => cell(p.id, d).filter((x: any) => x.shift === 'night').map((x: any) => x.end_time))) && <Badge tone="red">Too many 1 AM nights</Badge>}</td>
+                {(() => { const ns = dates.flatMap((d) => cell(p.id, d).filter((x: any) => x.shift === 'night').map((x: any) => ({ d, end: x.end_time })))
+                  return nightRule(ns.map((x) => x.end), ns.map((x) => threeFull(x.d))) && <Badge tone="red">Too many 1 AM nights</Badge> })()}</td>
               {shownDates.map((d) => {
                 const xs = cell(p.id, d)
                 const nightEnd = xs.find((x: any) => x.shift === 'night')?.end_time?.startsWith('01') ? '1' : ''

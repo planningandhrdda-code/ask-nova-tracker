@@ -70,10 +70,13 @@ export const minutesSince = (ts: string) => Math.round((Date.now() - new Date(ts
 // Night shift ends at 1 AM or 3 AM. Rule: at least one night out of every three must end at 3 AM
 // (1 night -> 3 AM; 2 or 3 nights -> at least 1 at 3 AM; 4-6 nights -> at least 2 ...).
 export const nightEndLabel = (end?: string | null) => (end?.startsWith('01') ? '1 AM' : '3 AM')
-export function nightRule(ends: (string | null | undefined)[]): string | null {
+// threeFull[i] = the 3 AM places on that night are already full. Those nights don't count against the
+// rule: if 3 AM is full, the assistant may finish at 1 AM.
+export function nightRule(ends: (string | null | undefined)[], threeFull: boolean[] = []): string | null {
   const n = ends.length
   if (!n) return null
   const late = ends.filter((e) => !e?.startsWith('01')).length
-  const need = Math.ceil(n / 3)
-  return late >= need ? null : `You have ${n} night shift${n > 1 ? 's' : ''}: at least ${need} must end at 3 AM (one in every three nights).`
+  const possible = ends.filter((e, i) => !e?.startsWith('01') || !threeFull[i]).length
+  const need = Math.min(Math.ceil(n / 3), possible)
+  return late >= need ? null : `You have ${n} night shift${n > 1 ? 's' : ''}: at least ${need} must end at 3 AM (one in every three nights, unless 3 AM is full).`
 }
