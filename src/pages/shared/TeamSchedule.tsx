@@ -239,53 +239,62 @@ export function exportSchedulePdf(dates: string[], entries: any[], team: any[], 
   const isSup = (x: any) => byId[x.user_id].role === 'supervisor'
   const night1 = (x: any) => x.shift === 'night' && x.end_time?.startsWith('01')
   const night3 = (x: any) => x.shift === 'night' && !x.end_time?.startsWith('01')
-  type G = { label: string; sub: string; color: [number, number, number]; pick: (x: any) => boolean }
-  const supGroups: G[] = [
-    { label: 'Morning supervisors', sub: '9 AM–6 PM', color: [124, 58, 237], pick: (x) => isSup(x) && x.shift === 'morning' },
-    { label: 'Night supervisors', sub: '8 PM–3 AM', color: [91, 33, 182], pick: (x) => isSup(x) && x.shift === 'night' },
-  ]
-  const groups: G[] = [
-    { label: 'Full time', sub: 'On ground · 10 AM–6 PM', color: [71, 85, 105], pick: (x) => isFull(x) && x.shift === 'morning' && x.work_place !== 'home' },
-    { label: 'Full time', sub: 'From home · 9 AM–6 PM', color: [100, 116, 139], pick: (x) => isFull(x) && x.shift === 'morning' && x.work_place === 'home' },
-    { label: 'Part time', sub: 'Morning online · 9 AM–6 PM', color: [217, 119, 6], pick: (x) => isPart(x) && x.shift === 'morning' },
-    { label: 'Part time', sub: 'Night until 3 AM · 8 PM–3 AM', color: [67, 56, 202], pick: (x) => isPart(x) && night3(x) },
-    { label: 'Part time', sub: 'Night until 1 AM · 8 PM–1 AM', color: [2, 132, 199], pick: (x) => isPart(x) && night1(x) },
+  type C = [number, number, number]
+  type G = { label: string; sub: string; color: C; pick: (x: any) => boolean }
+  // Morning = yellow/orange, night = blue/purple. Supervisors get a darker, bold row at the top of each block.
+  const blocks = [
+    { title: 'MORNING SHIFT  ·  9 AM – 6 PM', band: [253, 186, 116] as C, bandText: [124, 45, 18] as C, total: [255, 237, 213] as C, light: [255, 251, 235] as C,
+      sup: { label: 'Morning supervisors', sub: '9 AM–6 PM', color: [234, 88, 12] as C, cell: [255, 237, 213] as C, text: [154, 52, 18] as C, pick: (x: any) => isSup(x) && x.shift === 'morning' },
+      groups: [
+        { label: 'Full time', sub: 'On ground · 10 AM–6 PM', color: [217, 119, 6], pick: (x: any) => isFull(x) && x.shift === 'morning' && x.work_place !== 'home' },
+        { label: 'Full time', sub: 'From home · 9 AM–6 PM', color: [202, 138, 4], pick: (x: any) => isFull(x) && x.shift === 'morning' && x.work_place === 'home' },
+        { label: 'Part time', sub: 'Morning online · 9 AM–6 PM', color: [245, 158, 11], pick: (x: any) => isPart(x) && x.shift === 'morning' },
+      ] as G[], shift: 'morning' },
+    { title: 'NIGHT SHIFT  ·  8 PM – 3 AM', band: [196, 181, 253] as C, bandText: [46, 16, 101] as C, total: [237, 233, 254] as C, light: [239, 246, 255] as C,
+      sup: { label: 'Night supervisors', sub: '8 PM–3 AM', color: [109, 40, 217] as C, cell: [237, 233, 254] as C, text: [76, 29, 149] as C, pick: (x: any) => isSup(x) && x.shift === 'night' },
+      groups: [
+        { label: 'Part time', sub: 'Night until 3 AM · 8 PM–3 AM', color: [79, 70, 229], pick: (x: any) => isPart(x) && night3(x) },
+        { label: 'Part time', sub: 'Night until 1 AM · 8 PM–1 AM', color: [37, 99, 235], pick: (x: any) => isPart(x) && night1(x) },
+      ] as G[], shift: 'night' },
   ]
   const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' })
   doc.setFont('helvetica', 'bold'); doc.setFontSize(16); doc.setTextColor(30, 41, 59); doc.text('Ask Nova · Weekly Schedule', 10, 13)
   doc.setFont('helvetica', 'normal'); doc.setFontSize(10); doc.setTextColor(100, 116, 139); doc.text(subtitle, 10, 19)
-  const groupRow = (g: G, cellFill?: [number, number, number], bold = false) => [
+  const groupRow = (g: G, fill: C, text: C = [30, 41, 59], bold = false) => [
     { content: `${g.label}\n${g.sub}`, styles: { fillColor: g.color, textColor: 255, fontStyle: 'bold' as const } },
     ...dates.map((d) => {
       const n = names(at(d).filter(g.pick))
-      return { content: n.length ? n.join('\n') : '—', styles: { textColor: n.length ? (cellFill ? [76, 29, 149] : [30, 41, 59]) : [180, 180, 180], ...(cellFill ? { fillColor: cellFill } : {}), ...(bold ? { fontStyle: 'bold' } : {}) } as any }
+      return { content: n.length ? n.join('\n') : '—', styles: { fillColor: fill, textColor: n.length ? text : [180, 180, 180], fontStyle: bold ? 'bold' : 'normal' } as any }
     }),
   ]
-  const section = (text: string, fill: [number, number, number], color: [number, number, number]) =>
-    [{ content: text, colSpan: dates.length + 1, styles: { fillColor: fill, textColor: color, fontStyle: 'bold' as const, fontSize: 8.5, halign: 'left' as const, cellPadding: { top: 1.8, bottom: 1.8, left: 2.5, right: 2 } } }]
-  const supRows = supGroups.map((g) => groupRow(g, [245, 243, 255], true))
-  const asstRows = groups.map((g) => groupRow(g))
-  const body = [section('SUPERVISORS', [221, 214, 254], [76, 29, 149]), ...supRows, section('ASSISTANTS', [226, 232, 240], [30, 41, 59]), ...asstRows]
-  const firstAsst = 2 + supRows.length
-  const totals = [
-    { content: 'Total assistants', styles: { fontStyle: 'bold' as const, fillColor: [241, 245, 249] } as any },
-    ...dates.map((d) => {
-      const xs = at(d).filter((x) => byId[x.user_id].role === 'assistant')
-      const m = xs.filter((x) => x.shift === 'morning').length, n = xs.filter((x) => x.shift === 'night').length
-      return { content: `Morning ${m} · Night ${n}`, styles: { fontStyle: 'bold' as const, fillColor: [241, 245, 249] } as any }
-    }),
-  ]
+  const section = (text: string, fill: C, color: C) =>
+    [{ content: text, colSpan: dates.length + 1, styles: { fillColor: fill, textColor: color, fontStyle: 'bold' as const, fontSize: 9, halign: 'left' as const, cellPadding: { top: 2, bottom: 2, left: 2.5, right: 2 } } }]
+  const body: any[] = []
+  const supRowIdx: number[] = []
+  for (const bl of blocks) {
+    body.push(section(bl.title, bl.band, bl.bandText))
+    supRowIdx.push(body.length)
+    body.push(groupRow(bl.sup, bl.sup.cell, bl.sup.text, true))
+    for (const g of bl.groups) body.push(groupRow(g, bl.light))
+    body.push([
+      { content: `Total ${bl.shift} assistants`, styles: { fontStyle: 'bold' as const, fillColor: bl.total, textColor: bl.bandText } as any },
+      ...dates.map((d) => ({ content: String(at(d).filter((x) => byId[x.user_id].role === 'assistant' && x.shift === bl.shift).length), styles: { fontStyle: 'bold' as const, fillColor: bl.total, textColor: bl.bandText, halign: 'center' as const } as any })),
+    ])
+  }
   autoTable(doc, {
     startY: 24, margin: { left: 10, right: 10 },
     head: [['', ...dates.map((d, i) => `${WEEK_DAYS[i]}\n${fmtDate(d).split(' ').slice(1).join(' ')}`)]],
-    body: [...body, totals],
+    body,
     theme: 'grid',
     styles: { fontSize: 7.5, cellPadding: 1.6, valign: 'top', lineColor: [226, 232, 240], lineWidth: 0.2, overflow: 'linebreak' },
     headStyles: { fillColor: [30, 41, 59], textColor: 255, halign: 'center', fontSize: 9, fontStyle: 'bold' },
     columnStyles: { 0: { cellWidth: 42 } },
-    didParseCell: (h) => { const r = h.row.index - firstAsst; if (h.section === 'body' && r >= 0 && r < groups.length && r % 2 === 1 && h.column.index > 0) h.cell.styles.fillColor = [248, 250, 252] },
-    didDrawCell: (h) => { // thicker line under the supervisors block
-      if (h.section === 'body' && h.row.index === supRows.length) { h.doc.setDrawColor(124, 58, 237); h.doc.setLineWidth(0.6); h.doc.line(h.cell.x, h.cell.y + h.cell.height, h.cell.x + h.cell.width, h.cell.y + h.cell.height) }
+    didDrawCell: (h) => { // strong frame around each supervisors row
+      if (h.section === 'body' && supRowIdx.includes(h.row.index)) {
+        h.doc.setDrawColor(30, 41, 59); h.doc.setLineWidth(0.5)
+        h.doc.line(h.cell.x, h.cell.y, h.cell.x + h.cell.width, h.cell.y)
+        h.doc.line(h.cell.x, h.cell.y + h.cell.height, h.cell.x + h.cell.width, h.cell.y + h.cell.height)
+      }
     },
   })
   doc.setFontSize(8); doc.setTextColor(100, 116, 139)
