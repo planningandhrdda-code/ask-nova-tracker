@@ -240,14 +240,13 @@ export function exportSchedulePdf(dates: string[], entries: any[], team: any[], 
   const night1 = (x: any) => x.shift === 'night' && x.end_time?.startsWith('01')
   const night3 = (x: any) => x.shift === 'night' && !x.end_time?.startsWith('01')
   type C = [number, number, number]
-  type G = { label: string; sub: string; color: C; pick: (x: any) => boolean }
+  type G = { label: string; sub: string; color: C; pick: (x: any) => boolean; place?: boolean }
   // Morning = yellow/orange, night = blue/purple. Supervisors get a darker, bold row at the top of each block.
   const blocks = [
     { title: 'MORNING SHIFT  ·  9 AM – 6 PM', band: [253, 186, 116] as C, bandText: [124, 45, 18] as C, total: [255, 237, 213] as C, light: [255, 251, 235] as C,
       sup: { label: 'Morning supervisors', sub: '9 AM–6 PM', color: [234, 88, 12] as C, cell: [255, 237, 213] as C, text: [154, 52, 18] as C, pick: (x: any) => isSup(x) && x.shift === 'morning' },
       groups: [
-        { label: 'Full time', sub: 'On ground · 10 AM–6 PM', color: [217, 119, 6], pick: (x: any) => isFull(x) && x.shift === 'morning' && x.work_place !== 'home' },
-        { label: 'Full time', sub: 'From home · 9 AM–6 PM', color: [202, 138, 4], pick: (x: any) => isFull(x) && x.shift === 'morning' && x.work_place === 'home' },
+        { label: 'Full time', sub: 'Office team', color: [217, 119, 6], pick: (x: any) => isFull(x) && x.shift === 'morning', place: true },
         { label: 'Part time', sub: 'Morning online · 9 AM–6 PM', color: [245, 158, 11], pick: (x: any) => isPart(x) && x.shift === 'morning' },
       ] as G[], shift: 'morning' },
     { title: 'NIGHT SHIFT  ·  8 PM – 3 AM', band: [196, 181, 253] as C, bandText: [46, 16, 101] as C, total: [237, 233, 254] as C, light: [239, 246, 255] as C,
@@ -263,7 +262,13 @@ export function exportSchedulePdf(dates: string[], entries: any[], team: any[], 
   const groupRow = (g: G, fill: C, text: C = [30, 41, 59], bold = false) => [
     { content: `${g.label}\n${g.sub}`, styles: { fillColor: g.color, textColor: 255, fontStyle: 'bold' as const } },
     ...dates.map((d) => {
-      const n = names(at(d).filter(g.pick))
+      const xs = at(d).filter(g.pick)
+      const n = names(xs)
+      if (g.place && xs.length) { // office team: say where they work that day; from-home days get a darker cell
+        const home = xs.filter((x) => x.work_place === 'home'), ground = xs.filter((x) => x.work_place !== 'home')
+        const parts = [ground.length && `ON GROUND · 10 AM\n${names(ground).join('\n')}`, home.length && `FROM HOME · 9 AM\n${names(home).join('\n')}`].filter(Boolean)
+        return { content: parts.join('\n\n'), styles: { fillColor: home.length ? [253, 224, 71] : fill, textColor: home.length ? [113, 63, 18] : text, fontStyle: home.length ? 'bold' : 'normal' } as any }
+      }
       return { content: n.length ? n.join('\n') : '—', styles: { fillColor: fill, textColor: n.length ? text : [180, 180, 180], fontStyle: bold ? 'bold' : 'normal' } as any }
     }),
   ]
