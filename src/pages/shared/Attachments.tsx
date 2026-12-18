@@ -8,6 +8,19 @@ import { fmtDate } from '../../lib/time'
 
 const MAX_MB = 50 // Supabase free plan: 50 MB per file, 1 GB in total
 const BUCKET = 'student-files'
+// Folder colours (full class names so Tailwind keeps them).
+const COLORS: Record<string, { icon: string; dot: string }> = {
+  amber: { icon: 'text-amber-500 fill-amber-200', dot: 'bg-amber-400' },
+  red: { icon: 'text-rose-500 fill-rose-200', dot: 'bg-rose-500' },
+  orange: { icon: 'text-orange-500 fill-orange-200', dot: 'bg-orange-500' },
+  green: { icon: 'text-emerald-600 fill-emerald-200', dot: 'bg-emerald-500' },
+  teal: { icon: 'text-teal-500 fill-teal-200', dot: 'bg-teal-500' },
+  blue: { icon: 'text-blue-600 fill-blue-200', dot: 'bg-blue-600' },
+  purple: { icon: 'text-violet-600 fill-violet-200', dot: 'bg-violet-600' },
+  pink: { icon: 'text-pink-500 fill-pink-200', dot: 'bg-pink-500' },
+  gray: { icon: 'text-slate-500 fill-slate-200', dot: 'bg-slate-500' },
+}
+const colorOf = (c?: string) => COLORS[c ?? 'amber'] ?? COLORS.amber
 const size = (b?: number | null) => (b == null ? '—' : b < 1024 * 1024 ? `${Math.max(1, Math.round(b / 1024))} KB` : `${(b / 1024 / 1024).toFixed(1)} MB`)
 
 /** Student's attachments: folders of files that go out to students. Everyone views; the manager manages. */
@@ -15,7 +28,7 @@ export default function Attachments() {
   const { profile } = useAuth()
   const isManager = profile!.role === 'manager'
   const [folderId, setFolderId] = useState<string | null>(null)
-  const [naming, setNaming] = useState<{ id?: string; name: string } | null>(null)
+  const [naming, setNaming] = useState<{ id?: string; name: string; color: string } | null>(null)
   const [renaming, setRenaming] = useState<{ f: any; name: string } | null>(null)
   const [msg, setMsg] = useState<string | null>(null)
   const [err, setErr] = useState<string | null>(null)
@@ -86,7 +99,7 @@ export default function Attachments() {
   }
   async function saveName(e: React.FormEvent) {
     e.preventDefault(); if (!naming?.name.trim()) return
-    const q = naming.id ? supabase.from('attachment_folders').update({ name: naming.name.trim() }).eq('id', naming.id) : supabase.from('attachment_folders').insert({ name: naming.name.trim(), parent_id: folderId })
+    const q = naming.id ? supabase.from('attachment_folders').update({ name: naming.name.trim(), color: naming.color }).eq('id', naming.id) : supabase.from('attachment_folders').insert({ name: naming.name.trim(), parent_id: folderId, color: naming.color })
     const { error } = await q
     if (error) setErr(error.message); else { setNaming(null); setMsg(naming.id ? 'Folder renamed.' : 'Folder created.'); reload() }
   }
@@ -94,7 +107,7 @@ export default function Attachments() {
   return (
     <>
       <PageHeader title="Student's attachments" subtitle={isManager ? `Files we send to students. Everyone on the team can open and download them. ${size(used)} used of 1 GB.` : 'Files we send to students. Open or download what you need.'}
-        actions={isManager && <button className="btn-primary" onClick={() => setNaming({ name: '' })}><FolderPlus size={16} /> {folder ? `New folder in ${folder.name}` : 'New folder'}</button>} />
+        actions={isManager && <button className="btn-primary" onClick={() => setNaming({ name: '', color: 'amber' })}><FolderPlus size={16} /> {folder ? `New folder in ${folder.name}` : 'New folder'}</button>} />
       {msg && <Success>{msg}</Success>}
       <ErrorBox error={err} />
 
@@ -116,10 +129,10 @@ export default function Attachments() {
       ) : (
         <div className="grid grid-cols-[repeat(auto-fill,minmax(150px,1fr))] gap-3">
           {subfolders.map((f: any) => { const nf = childrenOf(f.id).length, nfi = filesOf(f.id).length; return (
-            <Tile key={f.id} onOpen={() => setFolderId(f.id)} icon={<Folder size={56} strokeWidth={1.5} className="text-amber-500 fill-amber-200" />}
+            <Tile key={f.id} onOpen={() => setFolderId(f.id)} icon={<Folder size={56} strokeWidth={1.5} className={colorOf(f.color).icon} />}
               name={f.name} meta={`${nf ? `${nf} folder${nf === 1 ? '' : 's'} · ` : ''}${nfi} file${nfi === 1 ? '' : 's'}`}
               actions={isManager && <>
-                <IconBtn title="Rename" onClick={() => setNaming({ id: f.id, name: f.name })}><Pencil size={14} /></IconBtn>
+                <IconBtn title="Rename / colour" onClick={() => setNaming({ id: f.id, name: f.name, color: f.color ?? 'amber' })}><Pencil size={14} /></IconBtn>
                 <IconBtn title="Delete" danger onClick={() => removeFolder(f)}><Trash2 size={14} /></IconBtn>
               </>} />
           ) })}
@@ -143,9 +156,12 @@ export default function Attachments() {
           <button className="btn-primary w-full">Save</button>
         </form>
       </Modal>
-      <Modal open={!!naming} onClose={() => setNaming(null)} title={naming?.id ? 'Rename folder' : folder ? `New folder in ${folder.name}` : 'New folder'}>
+      <Modal open={!!naming} onClose={() => setNaming(null)} title={naming?.id ? 'Edit folder' : folder ? `New folder in ${folder.name}` : 'New folder'}>
         <form className="space-y-3" onSubmit={saveName}>
           <Field label="Folder name"><input className="input" autoFocus required value={naming?.name ?? ''} onChange={(e) => setNaming({ ...naming!, name: e.target.value })} placeholder="e.g. Revision sheets" /></Field>
+          <Field label="Colour"><div className="flex flex-wrap gap-2">{Object.entries(COLORS).map(([k, c]) => (
+            <button type="button" key={k} title={k} onClick={() => setNaming({ ...naming!, color: k })}
+              className={`h-8 w-8 rounded-full ${c.dot} ${naming?.color === k ? 'ring-2 ring-offset-2 ring-slate-800' : ''}`} />))}</div></Field>
           <button className="btn-primary w-full">{naming?.id ? 'Save' : 'Create folder'}</button>
         </form>
       </Modal>
