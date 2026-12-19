@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { RefreshCw } from 'lucide-react'
+import { FileText, RefreshCw } from 'lucide-react'
 import { supabase } from '../../lib/supabase'
 import { byId, useLoad, useTeam } from '../../lib/hooks'
 import { Badge, Card, Empty, ErrorBox, Field, Loading, Modal, PageHeader, Rating, Success, avg, pct, shiftBadge } from '../../lib/ui'
@@ -202,7 +202,7 @@ export default function Supervisors() {
       <Card title="Shift history">
         {!data.ss.length ? <Empty>No supervisor shifts in this period.</Empty> : (
           <div className="overflow-x-auto -m-5"><table className="tbl">
-            <thead><tr><th>Supervisor</th><th>Date</th><th>Shift</th><th>Check-in</th><th>Updates</th><th>Coverage</th><th>Reviewed / resolved</th><th>Ack.</th><th>Flags</th><th>Final</th><th></th></tr></thead>
+            <thead><tr><th>Supervisor</th><th>Date</th><th>Shift</th><th>Check-in</th><th>Updates</th><th>Coverage</th><th>Reviewed / resolved</th><th>Ack.</th><th>Flags</th><th>Final report</th><th></th></tr></thead>
             <tbody>{data.ss.map((s: any) => {
               const x = shiftStats(s)
               return <tr key={s.id} className="hover:bg-slate-50 cursor-pointer" onClick={() => setDetail(s)}>
@@ -210,7 +210,7 @@ export default function Supervisors() {
                 <td>{fmtTime(s.check_in_at)} {x.lateMin > 15 && <Badge tone="amber">+{x.lateMin}m</Badge>}</td>
                 <td>{x.updates}/{x.expected}</td><td>{x.covered}/{x.onShift}</td><td className="whitespace-nowrap">{x.chats}/{x.resolvedTotal}</td><td>{x.ack}%</td>
                 <td className="space-x-1">{x.batch && <Badge tone="red">Batch entry</Badge>}{x.inconsistent > 0 && <Badge tone="red">Mismatch: {x.mismatchIds.map((id) => people[id]?.full_name?.split(' ')[0]).join(', ')}</Badge>}{x.missed > 0 && <Badge tone="amber">{x.missed} missed</Badge>}</td>
-                <td>{s.final_submitted_at ? <Badge tone="green">{fmtTime(s.final_submitted_at)}</Badge> : liveBySup[s.supervisor_id]?.id === s.id ? <Badge tone="blue">Live</Badge> : <Badge tone="red">Missing</Badge>}</td>
+                <td>{s.final_submitted_at ? <button className="inline-flex items-center gap-1 rounded-full bg-emerald-100 text-emerald-800 px-2 py-0.5 text-xs font-semibold hover:bg-emerald-200 whitespace-nowrap" onClick={(e) => { e.stopPropagation(); setDetail(s) }}><FileText className="w-3 h-3" />{fmtTime(s.final_submitted_at)} · View</button> : liveBySup[s.supervisor_id]?.id === s.id ? <Badge tone="blue">Live</Badge> : <Badge tone="red">Missing</Badge>}</td>
                 <td className="whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
                   <button className="text-xs text-brand-700 underline mr-3" onClick={() => setDetail(s)}>Details</button>
                   <button className="text-xs text-rose-600 hover:underline" onClick={() => deleteShift(s)}>Delete</button>
@@ -344,6 +344,17 @@ function ShiftDetails({ s, people, interval, splitMap, onClose, onDelete }: { s:
           <Stat2 label="Final report" value={sh.final_submitted_at ? fmtTime(sh.final_submitted_at) : 'Not yet'} />
         </div>
 
+        <div className={`rounded-xl border-2 p-4 ${sh.final_submitted_at ? 'border-emerald-200 bg-emerald-50' : 'border-slate-200 bg-slate-50'}`}>
+          <div className="flex items-center justify-between gap-2 mb-2">
+            <h3 className="font-semibold flex items-center gap-2"><FileText className="w-4 h-4" /> Final shift report</h3>
+            {sh.final_submitted_at ? <Badge tone="green">Submitted {fmtTime(sh.final_submitted_at)}</Badge> : <Badge tone={live ? 'blue' : 'red'}>{live ? 'Shift still running' : 'Not submitted'}</Badge>}
+          </div>
+          {!sh.final_submitted_at ? <p className="text-slate-500">The supervisor has not submitted the final report yet.</p> : <div className="grid md:grid-cols-3 gap-3">
+            {([['Issues detected', sh.issues_detected], ['Actions taken', sh.actions_taken], ['General observations', sh.observations]] as const).map(([k, v]) => (
+              <div key={k} className="rounded-lg bg-white border border-emerald-100 p-3"><div className="text-xs font-semibold text-slate-500 mb-1">{k}</div><div className="whitespace-pre-wrap">{v || <span className="text-slate-400">—</span>}</div></div>))}
+          </div>}
+        </div>
+
         <div>
           <h3 className="font-semibold mb-2">Assistants on this shift</h3>
           <div className="overflow-x-auto"><table className="tbl text-xs">
@@ -397,13 +408,6 @@ function ShiftDetails({ s, people, interval, splitMap, onClose, onDelete }: { s:
               <td>{c.is_academic == null ? '—' : c.is_academic ? 'Yes' : 'No'}</td><td>{c.resolved == null ? '—' : c.resolved ? 'Yes' : 'No'}</td>
               <td>{c.accuracy ?? '—'}</td><td>{c.clarity ?? '—'}</td><td>{c.tone ?? '—'}</td><td className="max-w-xs">{c.comment ?? ''}</td></tr>)}</tbody></table></div>}
         </div>
-
-        {(sh.issues_detected || sh.actions_taken || sh.observations) && <div className="rounded-lg bg-slate-50 p-3 space-y-1">
-          <h3 className="font-semibold">Final report</h3>
-          {sh.issues_detected && <p><b>Issues:</b> {sh.issues_detected}</p>}
-          {sh.actions_taken && <p><b>Actions:</b> {sh.actions_taken}</p>}
-          {sh.observations && <p><b>Observations:</b> {sh.observations}</p>}
-        </div>}
 
         <div className="flex justify-end border-t border-slate-100 pt-4"><button className="btn-danger" onClick={onDelete}>Delete this shift</button></div>
       </div>}
