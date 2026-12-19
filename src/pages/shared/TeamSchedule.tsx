@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Link } from 'react-router-dom'
+import { FinalTable } from './FinalSchedule'
 import { supabase } from '../../lib/supabase'
 import { useAuth } from '../../lib/auth'
 import { byId, useLoad, useTeam } from '../../lib/hooks'
@@ -16,6 +16,7 @@ export default function TeamSchedule() {
   const team = useTeam()
   const people = byId(team.data)
   const [start, setStart] = useState(weekStart(todayCairo()))
+  const [view, setView] = useState<'team' | 'final'>('team')
   const dates = weekDates(start)
   const [f, setF] = useState({ day: '', shift: '', sup: '', who: '', cat: '' })
   const [msg, setMsg] = useState<string | null>(null)
@@ -42,6 +43,9 @@ export default function TeamSchedule() {
     .filter((p) => !f.shift || shownDates.some((d) => cell(p.id, d).some((x: any) => x.shift === f.shift)))
   const supCount = (d: string, sh: string) => data.entries.filter((x: any) => x.work_date === d && x.shift === sh && people[x.user_id]?.role === 'supervisor').length
   const pending = data.entries.filter((x: any) => !x.approved)
+  // Final schedule = the approved week; it can only be opened once the week was approved.
+  const approvedWeek = data.entries.some((x: any) => x.approved)
+  const showFinal = view === 'final' && approvedWeek
   const missing = [...(team.data ?? []).filter((p) => p.role === 'supervisor' && p.active), ...assistants].filter((p) => !data.entries.some((x: any) => x.user_id === p.id))
 
   // 3 AM places full on that night (assistants only), so finishing at 1 AM is allowed.
@@ -97,16 +101,21 @@ export default function TeamSchedule() {
 
   return (
     <>
-      <PageHeader title="Team Schedule" subtitle={`Week of ${fmtDate(dates[0])} – ${fmtDate(dates[6])}`} actions={<>
+      <PageHeader title={<span className="flex flex-wrap items-center gap-3">{showFinal ? 'Final Schedule' : 'Team Schedule'}
+        <span className="inline-flex rounded-full bg-slate-100 p-1 text-sm font-semibold">
+          <button className={`rounded-full px-3 py-1 transition ${!showFinal ? 'bg-white shadow text-brand-700' : 'text-slate-500 hover:text-slate-700'}`} onClick={() => setView('team')}>Team schedule</button>
+          <button disabled={!approvedWeek} title={approvedWeek ? 'Show the approved schedule' : 'Approve the week first'}
+            className={`rounded-full px-3 py-1 transition ${showFinal ? 'bg-white shadow text-brand-700' : approvedWeek ? 'text-slate-500 hover:text-slate-700' : 'text-slate-300 cursor-not-allowed'}`} onClick={() => setView('final')}>Final schedule</button>
+        </span></span>} subtitle={`Week of ${fmtDate(dates[0])} – ${fmtDate(dates[6])}${!approvedWeek ? ' · Final schedule opens after you approve the week' : ''}`} actions={<>
         <button className="btn-secondary" onClick={() => setStart(addDays(start, -7))}>← Prev</button>
         <button className="btn-secondary" onClick={() => setStart(weekStart(todayCairo()))}>This week</button>
         <button className="btn-secondary" onClick={() => setStart(addDays(start, 7))}>Next →</button>
-        <Link to="/final-schedule" className="btn-primary">Final schedule</Link>
         <button className="btn-secondary" onClick={exportWeek}>Export PDF</button>
         {isManager && pending.length > 0 && <button className="btn-primary" onClick={approveAll}>Approve week ({pending.length})</button>}
         {isManager && data.entries.some((x: any) => x.approved) && <button className="btn-secondary" onClick={undoApproval}>Undo approval</button>}
       </>} />
       {msg && <Success>{msg}</Success>}
+      {showFinal ? <FinalTable key={dates[0]} dates={dates} /> : <>
       {missing.length > 0 && <div className="rounded-lg bg-amber-50 text-amber-800 text-sm px-3 py-2 mb-4">No schedule submitted yet: {missing.map((p) => p.full_name).join(', ')}</div>}
       <div className="flex flex-wrap gap-2 mb-4">
         <select className="input !w-auto" value={f.day} onChange={(e) => setF({ ...f, day: e.target.value })}><option value="">All days</option>{WEEK_DAYS.map((d, i) => <option key={d} value={i}>{d}</option>)}</select>
@@ -152,6 +161,7 @@ export default function TeamSchedule() {
         ) : <div className="mt-4 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-700">✓ Every assistant chose at least {MIN_SHIFTS} shifts this week.</div>
       })()}
       <div className="flex gap-2 mt-3 text-xs"><Badge tone="amber">Morning</Badge><Badge tone="blue">Night</Badge><Badge>Off</Badge><span className="text-slate-400">Red count = fewer than {data.min} people on that shift</span></div>
+      </>}
     </>
   )
 }

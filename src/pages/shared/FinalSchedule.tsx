@@ -1,5 +1,4 @@
 import { useEffect, useState } from 'react'
-import { Link } from 'react-router-dom'
 import { Download, RefreshCw } from 'lucide-react'
 import { supabase } from '../../lib/supabase'
 import { useAuth } from '../../lib/auth'
@@ -13,9 +12,23 @@ const rgb = (c: number[]) => `rgb(${c.join(',')})`
 type G = { label: string; sub: string; color: number[]; pick: (x: any) => boolean; place?: boolean }
 
 export default function FinalSchedule() {
-  const { profile } = useAuth()
   const [start, setStart] = useState(weekStart(todayCairo()))
   const dates = weekDates(start)
+  return (
+    <>
+      <PageHeader title="Final Schedule" subtitle={`Approved schedule · week of ${fmtDate(dates[0])} – ${fmtDate(dates[6])}`} actions={<>
+        <button className="btn-secondary" onClick={() => setStart(addDays(start, -7))}>← Prev</button>
+        <button className="btn-secondary" onClick={() => setStart(weekStart(todayCairo()))}>This week</button>
+        <button className="btn-secondary" onClick={() => setStart(addDays(start, 7))}>Next →</button>
+      </>} />
+      <FinalTable dates={dates} />
+    </>
+  )
+}
+
+export function FinalTable({ dates }: { dates: string[] }) {
+  const { profile } = useAuth()
+  const start = dates[0]
   const { data, loading, reload } = useLoad(async () => {
     const { data, error } = await supabase.rpc('final_schedule', { p_from: dates[0], p_to: dates[6] })
     if (error) throw error
@@ -54,16 +67,12 @@ export default function FinalSchedule() {
 
   return (
     <>
-      <PageHeader title="Final Schedule"
-        subtitle={`Approved schedule · week of ${fmtDate(dates[0])} – ${fmtDate(dates[6])}${data ? ` · updated ${fmtTime(data.at)}` : ''}`} actions={<>
-          <button className="btn-secondary" onClick={() => setStart(addDays(start, -7))}>← Prev</button>
-          <button className="btn-secondary" onClick={() => setStart(weekStart(todayCairo()))}>This week</button>
-          <button className="btn-secondary" onClick={() => setStart(addDays(start, 7))}>Next →</button>
-          <button className="btn-secondary" onClick={() => reload()}><RefreshCw size={16} /> Refresh</button>
-          {data && rows.length > 0 && <button className="btn-secondary" onClick={() => exportSchedulePdf(dates, rows.map((x) => ({ ...x, approved: true })),
-            Object.values(Object.fromEntries(rows.map((x) => [x.user_id, { id: x.user_id, full_name: x.full_name, role: x.role, category: x.category }]))), `Final schedule · ${fmtDate(dates[0])} – ${fmtDate(dates[6])}`)}><Download size={16} /> PDF</button>}
-          {profile?.role !== 'assistant' && <Link to="/team-schedule" className="btn-secondary">Team Schedule</Link>}
-        </>} />
+      <div className="flex flex-wrap items-center justify-end gap-2 mb-3">
+        {data && <span className="text-xs text-slate-500 mr-auto">Approved shifts only · updated {fmtTime(data.at)}</span>}
+        <button className="btn-secondary !py-1.5" onClick={() => reload()}><RefreshCw size={16} /> Refresh</button>
+        {data && rows.length > 0 && <button className="btn-secondary !py-1.5" onClick={() => exportSchedulePdf(dates, rows.map((x) => ({ ...x, approved: true })),
+          Object.values(Object.fromEntries(rows.map((x) => [x.user_id, { id: x.user_id, full_name: x.full_name, role: x.role, category: x.category }]))), `Final schedule · ${fmtDate(dates[0])} – ${fmtDate(dates[6])}`)}><Download size={16} /> PDF</button>}
+      </div>
       {loading || !data ? <Loading /> : !rows.length ? (
         <div className="card p-10 text-center text-slate-500">Nothing approved for this week yet.</div>
       ) : (
