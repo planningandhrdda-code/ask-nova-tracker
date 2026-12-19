@@ -1,0 +1,1 @@
+-- discussion_sessions.status ('scheduled'|'done'), meeting_link; delete policy for scheduled; trigger notifies the supervisor's discussion group. Applied via MCP.
