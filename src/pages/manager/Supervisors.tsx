@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { RefreshCw } from 'lucide-react'
 import { supabase } from '../../lib/supabase'
 import { byId, useLoad, useTeam } from '../../lib/hooks'
 import { Badge, Card, Empty, ErrorBox, Field, Loading, Modal, PageHeader, Rating, Success, avg, pct, shiftBadge } from '../../lib/ui'
@@ -150,6 +151,7 @@ export default function Supervisors() {
     <>
       <PageHeader title="Supervision" subtitle="Evidence of real supervision: updates, coverage, Student IDs, spot checks, and consistency with assistants' reports."
         actions={<>
+          <button className="btn-secondary" title="Refresh" onClick={() => reload()}><RefreshCw size={16} /> Refresh</button>
           <select className="input !w-auto font-medium" value={from === to && period.days.includes(from) ? from : from === period.days[0] && to === period.days[period.days.length - 1] ? 'all' : ''}
             onChange={(e) => { const v = e.target.value; if (v === 'all') { setFrom(period.days[0]); setTo(period.days[period.days.length - 1]) } else if (v) { setFrom(v); setTo(v) } }}>
             <option value="" disabled>Custom range</option>

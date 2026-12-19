@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { AlertTriangle, CheckCircle2, Clock, LogIn, Plus, Trash2, Users } from 'lucide-react'
+import { AlertTriangle, CheckCircle2, Clock, LogIn, Plus, RefreshCw, Trash2, Users } from 'lucide-react'
 import MyWeek from '../../components/MyWeek'
 import { supabase } from '../../lib/supabase'
 import { isCovered, reviewsNeeded, reviewLabel } from '../../lib/coverage'
@@ -65,6 +65,7 @@ export default function SupervisorShift() {
   const header = (<>
     <PageHeader title="My Shift" subtitle="Check in, send updates during the shift, record every review, then submit the final report."
       actions={<>
+        <button className="btn-secondary" title="Refresh" onClick={() => reload()}><RefreshCw size={16} /> Refresh</button>
         <select className="input !w-auto" value={workDate} onChange={(e) => setWorkDate(e.target.value)}>
           {[cur.work_date, addDays(cur.work_date, -1)].map((d) => <option key={d} value={d}>{fmtDate(d)}</option>)}
         </select>
