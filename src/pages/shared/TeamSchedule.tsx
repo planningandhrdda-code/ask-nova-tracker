@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { Link } from 'react-router-dom'
 import { supabase } from '../../lib/supabase'
 import { useAuth } from '../../lib/auth'
 import { byId, useLoad, useTeam } from '../../lib/hooks'
@@ -100,6 +101,7 @@ export default function TeamSchedule() {
         <button className="btn-secondary" onClick={() => setStart(addDays(start, -7))}>← Prev</button>
         <button className="btn-secondary" onClick={() => setStart(weekStart(todayCairo()))}>This week</button>
         <button className="btn-secondary" onClick={() => setStart(addDays(start, 7))}>Next →</button>
+        <Link to="/final-schedule" className="btn-primary">Final schedule</Link>
         <button className="btn-secondary" onClick={exportWeek}>Export PDF</button>
         {isManager && pending.length > 0 && <button className="btn-primary" onClick={approveAll}>Approve week ({pending.length})</button>}
         {isManager && data.entries.some((x: any) => x.approved) && <button className="btn-secondary" onClick={undoApproval}>Undo approval</button>}

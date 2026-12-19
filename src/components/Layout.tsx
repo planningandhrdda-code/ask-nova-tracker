@@ -3,6 +3,7 @@ import { NavLink, Outlet, useNavigate } from 'react-router-dom'
 import {
   LayoutDashboard, CalendarDays, ClipboardList, AlertTriangle, Users, BarChart3, ShieldCheck, BookOpen,
   Bell, LogOut, Menu, FileText, Inbox, Settings, Star, Clock, History, LifeBuoy, KeyRound, UserCog, Scale, Paperclip,
+  CalendarCheck,
 } from 'lucide-react'
 import { useAuth } from '../lib/auth'
 import { supabase } from '../lib/supabase'
@@ -12,6 +13,7 @@ const NAV: Record<string, Item[]> = {
   assistant: [
     { to: '/', label: 'Today', icon: LayoutDashboard },
     { to: '/my-schedule', label: 'My Schedule', icon: CalendarDays },
+    { to: '/final-schedule', label: 'Final Schedule', icon: CalendarCheck },
     { to: '/my-reports', label: 'My Reports', icon: ClipboardList },
     { to: '/feedback', label: 'Feedback & Evaluations', icon: Star },
     { to: '/incidents', label: 'Report a Problem', icon: AlertTriangle },
@@ -23,6 +25,7 @@ const NAV: Record<string, Item[]> = {
     { to: '/', label: 'My Shift', icon: Clock },
     { to: '/my-schedule', label: 'My Schedule', icon: CalendarDays },
     { to: '/team-schedule', label: 'Team Schedule', icon: Users },
+    { to: '/final-schedule', label: 'Final Schedule', icon: CalendarCheck },
     { to: '/discussions', label: 'Lesson Discussions', icon: BookOpen },
     { to: '/evaluations', label: 'Monthly Evaluations', icon: Star },
     { to: '/incidents', label: 'Incidents', icon: AlertTriangle },
@@ -34,6 +37,7 @@ const NAV: Record<string, Item[]> = {
   manager: [
     { to: '/', label: 'Dashboard', icon: LayoutDashboard },
     { to: '/team-schedule', label: 'Team Schedule', icon: CalendarDays },
+    { to: '/final-schedule', label: 'Final Schedule', icon: CalendarCheck },
     { to: '/supervisors', label: 'Supervision', icon: ShieldCheck },
     { to: '/analytics', label: 'Productivity', icon: BarChart3 },
     { to: '/incidents', label: 'Incidents', icon: AlertTriangle },

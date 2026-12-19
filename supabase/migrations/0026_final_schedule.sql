@@ -1,0 +1,1 @@
+-- rpc final_schedule(p_from,p_to): approved entries for everyone (security definer). Applied via MCP.

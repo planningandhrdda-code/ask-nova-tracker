@@ -1,0 +1,1 @@
+-- policy: supervisor takes over assignments of a supervisor who submitted final report. Applied via MCP.

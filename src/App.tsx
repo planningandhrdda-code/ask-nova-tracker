@@ -8,6 +8,7 @@ import LinkLogin from './pages/LinkLogin'
 import Notifications from './pages/shared/Notifications'
 import Incidents from './pages/shared/Incidents'
 import TeamSchedule from './pages/shared/TeamSchedule'
+import FinalSchedule from './pages/shared/FinalSchedule'
 import Analytics from './pages/shared/Analytics'
 import Lessons from './pages/shared/Lessons'
 import Evaluations from './pages/shared/Evaluations'
@@ -79,6 +80,7 @@ function RoleRoutes() {
         <Route path="notifications" element={<Notifications />} />
         <Route path="incidents" element={<Incidents />} />
         <Route path="attachments" element={<Attachments />} />
+        <Route path="final-schedule" element={<FinalSchedule />} />
         <Route path="account" element={<Account />} />
         {r !== 'manager' && <Route path="help" element={<Help />} />}
         {r !== 'manager' && <Route path="my-schedule" element={<MySchedule />} />}
