@@ -1,5 +1,7 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
+import { BellRing } from 'lucide-react'
+import { usePending } from '../../lib/pending'
 import { supabase } from '../../lib/supabase'
 import { byId, useLoad, useTeam } from '../../lib/hooks'
 import { Badge, Card, Empty, Loading, Modal, PageHeader, Stat, avg, categoryLabel, shiftBadge } from '../../lib/ui'
@@ -43,6 +45,7 @@ export default function ManagerDashboard() {
   return (
     <>
       <PageHeader title="Dashboard" subtitle={<>Current shift: {shiftBadge(cur.shift)} {fmtDate(cur.work_date)} {live ? <Badge tone="green">Live</Badge> : <Badge>Between shifts</Badge>}</>} />
+      <PendingBanner />
       <div className="grid grid-cols-2 md:grid-cols-4 xl:grid-cols-6 gap-3 mb-6">
         <Stat label="Assistants" value={assistants.length} hint={`${assistants.filter((a) => a.category === 'online').length} online · ${assistants.filter((a) => a.category === 'on_ground').length} on-ground`} />
         <Stat label="Working now" value={workingNow.length} hint={`of ${onShiftIds.length} expected`} tone={workingNow.length < onShiftIds.length && live ? 'warn' : 'default'} />
@@ -172,5 +175,22 @@ function ShiftDetails({ assistantId, name, workDate, shift, people, onClose }: {
         </div>}
       </div>}
     </Modal>
+  )
+}
+
+function PendingBanner() {
+  const p = usePending(true)
+  if (!p.total) return null
+  const items = [
+    { n: p.schedule, label: 'schedule change request', to: '/requests' },
+    { n: p.corrections, label: 'report correction request', to: '/requests' },
+    { n: p.help, label: 'Manager help request', to: '/help-requests' },
+    { n: p.incidents, label: 'open incident', to: '/incidents' },
+  ].filter((x) => x.n > 0)
+  return (
+    <div className="mb-6 rounded-xl border-2 border-rose-200 bg-rose-50 px-4 py-3 flex flex-wrap items-center gap-x-4 gap-y-2">
+      <span className="flex items-center gap-2 font-semibold text-rose-700"><BellRing size={18} /> {p.total} new request{p.total > 1 ? 's' : ''} waiting for you</span>
+      {items.map((x) => <Link key={x.label} to={x.to} className="rounded-full bg-white border border-rose-200 px-3 py-1 text-sm text-rose-700 hover:bg-rose-100"><b>{x.n}</b> {x.label}{x.n > 1 ? 's' : ''} →</Link>)}
+    </div>
   )
 }

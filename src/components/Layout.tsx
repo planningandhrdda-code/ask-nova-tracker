@@ -6,6 +6,7 @@ import {
   CalendarCheck,
 } from 'lucide-react'
 import { useAuth } from '../lib/auth'
+import { usePending } from '../lib/pending'
 import { supabase } from '../lib/supabase'
 
 type Tab = { to: string; label: string }
@@ -72,6 +73,7 @@ export default function Layout() {
   }, [profile])
 
   const newVersion = useNewVersion()
+  const pending = usePending(profile?.role === 'manager')
   if (!profile) return null
   const items = NAV[profile.role]
   // Grouped pages (manager): one menu item, and tabs on top of the page.
@@ -93,6 +95,7 @@ export default function Layout() {
             <NavLink key={i.to} to={i.to} end={i.to === '/'} onClick={() => setOpen(false)}
               className={({ isActive }) => `flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium ${isActive || inGroup(i) ? 'bg-brand-50 text-brand-700' : 'text-slate-600 hover:bg-slate-50'}`}>
               <i.icon size={18} /> {i.label}
+              {i.to === '/incidents' && profile.role === 'manager' && pending.total > 0 && <span className="ml-auto rounded-full bg-rose-600 px-1.5 text-[11px] font-bold text-white">{pending.total}</span>}
             </NavLink>
           ))}
         </nav>
@@ -125,7 +128,8 @@ export default function Layout() {
         </header>
         <main className="p-4 lg:p-8 max-w-7xl">
           {group && <div className="print:hidden mb-5 flex flex-wrap gap-1 rounded-xl bg-slate-100 p-1 w-fit max-w-full">
-            {group.map((t) => <NavLink key={t.to} to={t.to} className={({ isActive }) => `rounded-lg px-4 py-1.5 text-sm font-semibold transition ${isActive ? 'bg-white shadow text-brand-700' : 'text-slate-500 hover:text-slate-800'}`}>{t.label}</NavLink>)}
+            {group.map((t) => { const n = ({ '/incidents': pending.incidents, '/requests': pending.schedule + pending.corrections, '/help-requests': pending.help } as Record<string, number>)[t.to] ?? 0
+              return <NavLink key={t.to} to={t.to} className={({ isActive }) => `rounded-lg px-4 py-1.5 text-sm font-semibold transition ${isActive ? 'bg-white shadow text-brand-700' : 'text-slate-500 hover:text-slate-800'}`}>{t.label}{n > 0 && <span className="ml-1.5 rounded-full bg-rose-600 px-1.5 text-[11px] font-bold text-white">{n}</span>}</NavLink> })}
           </div>}
           <Outlet />
         </main>

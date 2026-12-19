@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { pendingChanged } from '../../lib/pending'
 import { supabase } from '../../lib/supabase'
 import { byId, useLoad, useTeam } from '../../lib/hooks'
 import { Badge, Card, Empty, Loading, PageHeader } from '../../lib/ui'
@@ -47,7 +48,7 @@ function RequestCard({ r, who, onSaved }: any) {
         <select className="input !w-auto" value={status} onChange={(e) => setStatus(e.target.value)}><option value="open">Open</option><option value="in_progress">In progress</option><option value="done">Done</option></select>
         <button className="btn-primary" onClick={async () => {
           await supabase.from('help_requests').update({ manager_reply: reply || null, status, replied_at: reply !== (r.manager_reply ?? '') ? new Date().toISOString() : r.replied_at }).eq('id', r.id)
-          onSaved()
+          pendingChanged(); onSaved()
         }}>Save</button>
       </div>
     </Card>

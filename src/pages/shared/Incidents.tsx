@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { Paperclip, Plus } from 'lucide-react'
+import { pendingChanged } from '../../lib/pending'
 import { supabase } from '../../lib/supabase'
 import { useAuth } from '../../lib/auth'
 import { byId, useLoad, useTeam } from '../../lib/hooks'
@@ -216,7 +217,7 @@ function IncidentDetail({ incident, people, onClose, onSaved }: { incident: any;
                 status, resolution_notes: notes || null, assigned_to: assignee || null, updated_at: new Date().toISOString(),
                 resolved_at: ['resolved', 'rejected'].includes(status) ? (incident.resolved_at ?? new Date().toISOString()) : null,
               }).eq('id', incident.id)
-              onSaved()
+              pendingChanged(); onSaved()
             }}>Save</button>
           </div>
         ) : incident.resolution_notes && <p className="bg-slate-50 rounded-lg p-3"><b>Resolution:</b> {incident.resolution_notes}</p>}

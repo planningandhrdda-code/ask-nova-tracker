@@ -1,3 +1,4 @@
+import { pendingChanged } from '../../lib/pending'
 import { supabase } from '../../lib/supabase'
 import { useAuth } from '../../lib/auth'
 import { byId, useLoad, useTeam } from '../../lib/hooks'
@@ -24,11 +25,11 @@ export default function Requests() {
       await supabase.from('schedule_entries').insert({ user_id: r.user_id, work_date: r.work_date, shift: r.to_shift, approved: true, approved_by: profile!.id,
         start_time: r.to_shift === 'night' ? '20:00' : r.to_shift === 'morning' ? (cat === 'on_ground' ? '10:00' : '09:00') : null, end_time: r.to_shift === 'night' ? '03:00' : r.to_shift === 'morning' ? '18:00' : null })
     }
-    await supabase.from('schedule_change_requests').update({ status: ok ? 'approved' : 'rejected', reviewed_by: profile!.id, reviewed_at: new Date().toISOString() }).eq('id', r.id)
+    await supabase.from('schedule_change_requests').update({ status: ok ? 'approved' : 'rejected', reviewed_by: profile!.id, reviewed_at: new Date().toISOString() }).eq('id', r.id); pendingChanged()
     reload()
   }
   async function decideCorrection(c: any, ok: boolean) {
-    await supabase.from('report_corrections').update({ status: ok ? 'approved' : 'rejected' }).eq('id', c.id)
+    await supabase.from('report_corrections').update({ status: ok ? 'approved' : 'rejected' }).eq('id', c.id); pendingChanged()
     reload()
   }
   const tone = (s: string) => (s === 'approved' ? 'green' : s === 'rejected' ? 'red' : 'amber')
