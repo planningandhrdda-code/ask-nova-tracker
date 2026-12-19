@@ -20,7 +20,7 @@ export default function Supervisors() {
 
   const { data, loading, reload } = useLoad(async () => {
     const cur = currentShift()
-    const [ss, sched, att, reps, spots, settings, live, asg, lc] = await Promise.all([
+    const [ss, sched, att, reps, spots, settings, live, asg, lc, sr] = await Promise.all([
       supabase.from('supervisor_shifts').select('*, supervisor_updates(*), supervision_records(*, chat_reviews(*))').gte('work_date', from).lte('work_date', to).order('work_date', { ascending: false }),
       supabase.from('schedule_entries').select('user_id, work_date, shift').gte('work_date', from).lte('work_date', to).neq('shift', 'off'),
       supabase.from('attendance').select('user_id, work_date, shift').gte('work_date', from).lte('work_date', to),
@@ -30,8 +30,11 @@ export default function Supervisors() {
       supabase.from('supervisor_shifts').select('*, supervisor_updates(*), supervision_records(*, chat_reviews(*))').eq('work_date', cur.work_date).eq('shift', cur.shift).is('final_submitted_at', null),
       supabase.from('shift_assignments').select('work_date, shift, assistant_id, supervisor_id').gte('work_date', from).lte('work_date', to),
       supabase.from('live_counts').select('assistant_id, work_date, shift, chats_resolved').gte('work_date', from).lte('work_date', to),
+      // Resolved chats inside each time-split supervisor's hours (empty if not available).
+      supabase.rpc('split_resolved', { p_from: from < cur.work_date ? from : cur.work_date, p_to: to > cur.work_date ? to : cur.work_date }),
     ])
-    return { ss: ss.data ?? [], sched: sched.data ?? [], att: att.data ?? [], reps: reps.data ?? [], spots: spots.data ?? [], settings: settings.data, live: live.data ?? [], asg: asg.data ?? [], lc: lc.data ?? [] }
+    const split: Record<string, number> = Object.fromEntries((sr.data ?? []).map((x: any) => [`${x.supervisor_shift_id}|${x.assistant_id}`, x.resolved]))
+    return { ss: ss.data ?? [], sched: sched.data ?? [], att: att.data ?? [], reps: reps.data ?? [], spots: spots.data ?? [], settings: settings.data, live: live.data ?? [], asg: asg.data ?? [], lc: lc.data ?? [], split, hasSplit: !sr.error }
   }, [from, to])
 
   if (loading || team.loading || !data) return <Loading />
@@ -49,9 +52,12 @@ export default function Supervisors() {
     const sharedWith = (sup: string) => timeSplit(s) && timeSplit(pool.find((t: any) => t.supervisor_id === sup))
     const onShift = new Set([...data.sched, ...data.att].filter((x: any) => same(x) && people[x.user_id]?.role === 'assistant').map((x: any) => x.user_id)
       .filter((id: string) => !takenBy(id) || takenBy(id) === s.supervisor_id || sharedWith(takenBy(id)!)))
-    // Coverage counts the reviews of every supervisor on the shift.
-    const reviewedOf = (id: string) => pool.flatMap((t: any) => t.supervision_records).filter((r: any) => r.assistant_id === id).reduce((n: number, r: any) => n + r.chat_reviews.length, 0)
-    const resolvedOf = (id: string) => data.reps.find((x: any) => same(x) && x.assistant_id === id)?.chats_resolved ?? data.lc.find((x: any) => same(x) && x.assistant_id === id)?.chats_resolved
+    // Time split (cover hours): each supervisor gets their own reviews and only the chats resolved in their hours.
+    // Otherwise coverage counts the reviews of every supervisor on the shift.
+    const byTime = timeSplit(s) && data.hasSplit
+    const reviewedOf = (id: string) => (byTime ? [s] : pool).flatMap((t: any) => t.supervision_records).filter((r: any) => r.assistant_id === id).reduce((n: number, r: any) => n + r.chat_reviews.length, 0)
+    const fullResolved = (id: string) => data.reps.find((x: any) => same(x) && x.assistant_id === id)?.chats_resolved ?? data.lc.find((x: any) => same(x) && x.assistant_id === id)?.chats_resolved
+    const resolvedOf = (id: string) => byTime ? (data.split[`${s.id}|${id}`] ?? 0) : fullResolved(id)
     // Covered = at least half of the assistant's resolved chats were reviewed.
     const covered = new Set([...onShift].filter((id) => isCovered(reviewedOf(id), resolvedOf(id))))
     const resolvedTotal = [...onShift].reduce((t: number, id) => t + (resolvedOf(id) ?? 0), 0)
@@ -223,7 +229,7 @@ export default function Supervisors() {
       </Card>
 
       <SpotModal supervisorId={spotFor} minutes={data.settings?.spot_check_response_minutes ?? 10} people={people} onClose={() => setSpotFor(null)} onDone={() => { setSpotFor(null); setMsg('Spot check sent.'); reload() }} />
-      {detail && <ShiftDetails s={detail} people={people} interval={interval} onClose={() => setDetail(null)} onDelete={() => deleteShift(detail)} />}
+      {detail && <ShiftDetails s={detail} people={people} interval={interval} splitMap={data.hasSplit ? data.split : null} onClose={() => setDetail(null)} onDelete={() => deleteShift(detail)} />}
 
       <Card title="Supervisor ranking" className="mt-6">
         {!ranked.length ? <Empty>No supervisor shifts in this period.</Empty> : (<>
@@ -290,7 +296,7 @@ function Calibration({ from, to, people }: { from: string; to: string; people: R
 }
 
 // Everything a supervisor did in one shift (live or past): assistants, reviews, updates, spot checks.
-function ShiftDetails({ s, people, interval, onClose, onDelete }: { s: any; people: Record<string, any>; interval: number; onClose: () => void; onDelete: () => void }) {
+function ShiftDetails({ s, people, interval, splitMap, onClose, onDelete }: { s: any; people: Record<string, any>; interval: number; splitMap: Record<string, number> | null; onClose: () => void; onDelete: () => void }) {
   const { data } = useLoad(async () => {
     const dayStart = new Date(`${s.work_date}T00:00:00+02:00`).toISOString()
     const dayEnd = new Date(`${addDays(s.work_date, 1)}T06:00:00+02:00`).toISOString()
@@ -329,7 +335,9 @@ function ShiftDetails({ s, people, interval, onClose, onDelete }: { s: any; peop
         <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
           <Stat2 label="Checked in" value={fmtTime(sh.check_in_at)} />
           <Stat2 label="Updates" value={updates.length} hint={live ? `last ${minutesSince(lastUpd)} min ago` : undefined} bad={live && minutesSince(lastUpd) > interval + 15} />
-          <Stat2 label="Chats reviewed / resolved" value={`${reviews.length}/${mine.reduce((t, id) => t + (resolvedOf(id) ?? 0), 0)}`} />
+          {split(sh) && splitMap
+            ? <Stat2 label={`Reviewed / resolved in ${coverLabel(sh)}`} value={`${reviews.length}/${mine.reduce((t, id) => t + (splitMap[`${sh.id}|${id}`] ?? 0), 0)}`} />
+            : <Stat2 label="Chats reviewed / resolved" value={`${reviews.length}/${mine.reduce((t, id) => t + (resolvedOf(id) ?? 0), 0)}`} />}
           <Stat2 label="Coverage (50% of chats)" value={`${coveredIds.length}/${mine.length}`} bad={coveredIds.length < mine.length} />
           <Stat2 label="Final report" value={sh.final_submitted_at ? fmtTime(sh.final_submitted_at) : 'Not yet'} />
         </div>
@@ -337,7 +345,7 @@ function ShiftDetails({ s, people, interval, onClose, onDelete }: { s: any; peop
         <div>
           <h3 className="font-semibold mb-2">Assistants on this shift</h3>
           <div className="overflow-x-auto"><table className="tbl text-xs">
-            <thead><tr><th>Assistant</th><th>Supervised by</th><th>Check-in</th><th>Resolved</th><th>Reviewed / resolved</th><th>Last review</th><th>Feedback read</th></tr></thead>
+            <thead><tr><th>Assistant</th><th>Supervised by</th><th>Check-in</th><th>Resolved</th><th>Reviewed / resolved{split(sh) && <span className="font-normal normal-case"> (both supervisors)</span>}</th><th>Last review</th><th>Feedback read</th></tr></thead>
             <tbody>{onShift.map((id) => {
               const a = data.att.find((x: any) => x.user_id === id)
               const rep = data.reps.find((x: any) => x.assistant_id === id) ?? data.live.find((x: any) => x.assistant_id === id)

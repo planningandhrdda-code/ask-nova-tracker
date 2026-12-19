@@ -19,6 +19,7 @@ export default function SupervisorShift() {
   const [err, setErr] = useState<string | null>(null)
   const [ok, setOk] = useState<string | null>(null)
   const [reviewFor, setReviewFor] = useState<string | null>(null)
+  const [panel, setPanel] = useState<'hours' | 'split' | null>(null)
   const [, tick] = useState(0)
   useEffect(() => { const t = setInterval(() => tick((x) => x + 1), 30000); return () => clearInterval(t) }, [])
 
@@ -33,9 +34,10 @@ export default function SupervisorShift() {
       supabase.from('supervisor_shifts').select('id, supervisor_id, final_submitted_at, cover_from, cover_to').eq('work_date', workDate).eq('shift', shift),
       supabase.from('live_counts').select('assistant_id, chats_resolved').eq('work_date', workDate).eq('shift', shift),
     ])
-    let updates: any[] = [], records: any[] = [], spots: any[] = [], teamRecs: any[] = []
+    let updates: any[] = [], records: any[] = [], spots: any[] = [], teamRecs: any[] = [], split: any[] | null = null
     const shiftIds = (sups.data ?? []).map((x: any) => x.id)
     if (shiftIds.length) teamRecs = (await supabase.from('supervision_records').select('assistant_id, supervisor_shift_id, chat_reviews(id)').in('supervisor_shift_id', shiftIds)).data ?? []
+    if (ss?.cover_from && ss?.cover_to) { const sr = await supabase.rpc('split_resolved', { p_from: workDate, p_to: workDate }); if (!sr.error) split = (sr.data ?? []).filter((x: any) => x.supervisor_shift_id === ss.id) }
     if (ss) {
       const [u, r, s] = await Promise.all([
         supabase.from('supervisor_updates').select('*').eq('supervisor_shift_id', ss.id).order('created_at', { ascending: false }),
@@ -50,7 +52,7 @@ export default function SupervisorShift() {
     const assigned: Record<string, string> = Object.fromEntries((asg.data ?? []).filter((x: any) => !finished.has(x.supervisor_id)).map((x: any) => [x.assistant_id, x.supervisor_id]))
     const otherSups = (sups.data ?? []).map((x: any) => x.supervisor_id).filter((id: string) => id !== me.id && !finished.has(id))
     const others = (sups.data ?? []).filter((x: any) => x.supervisor_id !== me.id)
-    return { ss, onShift, assigned, otherSups, others, teamRecs, att: att.data ?? [], reps: reps.data ?? [], live: lc.data ?? [], updates, records, spots, settings: settings.data }
+    return { ss, onShift, assigned, otherSups, others, teamRecs, split, att: att.data ?? [], reps: reps.data ?? [], live: lc.data ?? [], updates, records, spots, settings: settings.data }
   }, [workDate, shift])
 
   async function run(fn: () => PromiseLike<{ error: any }>, msg: string) {
@@ -108,15 +110,22 @@ export default function SupervisorShift() {
         <Stat label="Checked in" value={fmtTime(ss.check_in_at)} hint={shiftBadge(shift)} />
         <Stat label="Updates sent" value={data.updates.length} hint={`Last ${sinceLast} min ago`} tone={overdue ? 'bad' : 'default'} />
         <Stat label="Assistants covered (50%)" hint="At least half of their resolved chats reviewed" value={`${mine.filter((id) => supervised.has(id)).length}/${mine.length}`} tone={notSupervised.length ? 'warn' : 'good'} />
-        <Stat label="Chats reviewed / resolved" value={`${chatsReviewed}/${mine.reduce((t: number, id: string) => t + (resolvedOf(id) ?? 0), 0)}`} hint="reviewed by you / resolved by your assistants" />
+        {data.split
+          ? <Stat label="Chats reviewed / resolved" value={`${chatsReviewed}/${mine.reduce((t: number, id: string) => t + (data.split!.find((x: any) => x.assistant_id === id)?.resolved ?? 0), 0)}`} hint={`reviewed by you / resolved in your hours (${coverLabel(ss)})`} />
+          : <Stat label="Chats reviewed / resolved" value={`${chatsReviewed}/${mine.reduce((t: number, id: string) => t + (resolvedOf(id) ?? 0), 0)}`} hint="reviewed by you / resolved by your assistants" />}
         <Stat label="Final report" value={done ? 'Submitted' : 'Pending'} tone={done ? 'good' : 'warn'} />
       </div>
       {overdue && <div className="rounded-lg bg-rose-50 text-rose-700 px-4 py-3 mb-6 flex items-center gap-2"><AlertTriangle size={18} /> Your periodic update is overdue. Send one now.</div>}
 
-      <CoverHours ss={ss} shift={shift} others={data.others} people={people} done={done} onSaved={() => { setOk('Your hours were saved.'); reload() }} onError={setErr} />
-
-      <SplitAssistants onShift={onShift} assigned={data.assigned} otherSups={data.otherSups} people={people} me={me.id} done={done}
-        workDate={workDate} shift={shift} run={run} />
+      <div className="flex flex-wrap gap-2 mb-6">
+        <button className={`btn-secondary ${panel === 'hours' ? '!border-brand-500 !bg-brand-50 !text-brand-700' : ''}`} onClick={() => setPanel(panel === 'hours' ? null : 'hours')}>
+          <Clock size={16} /> My hours <span className="text-xs font-normal text-slate-500">{coverLabel(ss)}</span></button>
+        {onShift.length > 0 && <button className={`btn-secondary ${panel === 'split' ? '!border-brand-500 !bg-brand-50 !text-brand-700' : ''}`} onClick={() => setPanel(panel === 'split' ? null : 'split')}>
+          <Users size={16} /> Split assistants <span className="text-xs font-normal text-slate-500">{onShift.filter((id) => data.assigned[id] === me.id).length} mine</span></button>}
+      </div>
+      {panel === 'hours' && <CoverHours ss={ss} shift={shift} others={data.others} people={people} done={done} onSaved={() => { setOk('Your hours were saved.'); reload() }} onError={setErr} />}
+      {panel === 'split' && <SplitAssistants onShift={onShift} assigned={data.assigned} otherSups={data.otherSups} people={people} me={me.id} done={done}
+        workDate={workDate} shift={shift} run={run} />}
 
       <div className="grid lg:grid-cols-2 gap-6">
         {!done && <UpdateForm onShift={mine} att={data.att} people={people} shiftId={ss.id} onDone={() => { setOk('Update sent.'); reload() }} interval={interval} sinceLast={sinceLast} />}
@@ -191,7 +200,6 @@ function CoverHours({ ss, shift, others, people, done, onSaved, onError }: any) 
 const f0 = (t: string) => t.slice(0, 5)
 
 function SplitAssistants({ onShift, assigned, otherSups, people, me, done, workDate, shift, run }: any) {
-  const [open, setOpen] = useState(true)
   if (!onShift.length) return null
   const free = onShift.filter((id: string) => !assigned[id])
   const myCount = onShift.filter((id: string) => assigned[id] === me).length
@@ -200,9 +208,8 @@ function SplitAssistants({ onShift, assigned, otherSups, people, me, done, workD
   return (
     <Card className="mb-6" title={<span className="flex items-center gap-2"><Users size={16} /> Split assistants <span className="text-xs font-normal text-slate-500">· {myCount} mine · {free.length} not taken · {onShift.length - myCount - free.length} with other supervisors</span></span>}
       actions={<div className="flex gap-2">
-        {!done && free.length > 0 && <button className="btn-secondary !py-1" onClick={() => take(free)}>Take all not taken ({free.length})</button>}
-        <button className="btn-secondary !py-1" onClick={() => setOpen(!open)}>{open ? 'Hide' : 'Show'}</button></div>}>
-      {open && <>
+        {!done && free.length > 0 && <button className="btn-secondary !py-1" onClick={() => take(free)}>Take all not taken ({free.length})</button>}</div>}>
+      {<>
         <p className="text-xs text-slate-500 mb-3">
           {otherSups.length ? <>Also on this shift: <b>{otherSups.map((id: string) => people[id]?.full_name).join(', ')}</b>. </> : 'No other supervisor has checked in to this shift yet. '}
           Take the assistants you will supervise. Each assistant can belong to one supervisor; the ones nobody takes stay with everyone.

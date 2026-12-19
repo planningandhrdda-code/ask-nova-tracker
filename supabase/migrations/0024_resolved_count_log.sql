@@ -1,0 +1,2 @@
+-- resolved_count_log (history of each assistant's resolved count, from reports + live counts, backfilled from audit_log)
+-- and rpc split_resolved(p_from, p_to): resolved chats inside each time-split supervisor's hours. Applied via MCP.
