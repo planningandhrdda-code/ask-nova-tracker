@@ -58,7 +58,7 @@ export default function SupervisorShift() {
   async function run(fn: () => PromiseLike<{ error: any }>, msg: string) {
     setErr(null); setOk(null)
     const { error } = await fn()
-    if (error?.code === '23505') { setErr('Another supervisor already took this assistant. The list is now up to date.'); reload() }
+    if (error?.code === '23505' || error?.code === '42501') { setErr('Another supervisor already took this assistant. The list is now up to date.'); reload() }
     else if (error) setErr(error.message); else { setOk(msg); reload() }
   }
 
@@ -203,7 +203,7 @@ function SplitAssistants({ onShift, assigned, otherSups, people, me, done, workD
   if (!onShift.length) return null
   const free = onShift.filter((id: string) => !assigned[id])
   const myCount = onShift.filter((id: string) => assigned[id] === me).length
-  const take = (ids: string[]) => run(() => supabase.from('shift_assignments').insert(ids.map((assistant_id) => ({ work_date: workDate, shift, assistant_id, supervisor_id: me }))), ids.length > 1 ? `You took ${ids.length} assistants.` : 'Assistant added to your list.')
+  const take = (ids: string[]) => run(() => supabase.from('shift_assignments').upsert(ids.map((assistant_id) => ({ work_date: workDate, shift, assistant_id, supervisor_id: me })), { onConflict: 'work_date,shift,assistant_id' }), ids.length > 1 ? `You took ${ids.length} assistants.` : 'Assistant added to your list.')
   const release = (id: string) => run(() => supabase.from('shift_assignments').delete().eq('work_date', workDate).eq('shift', shift).eq('assistant_id', id), 'Assistant released.')
   return (
     <Card className="mb-6" title={<span className="flex items-center gap-2"><Users size={16} /> Split assistants <span className="text-xs font-normal text-slate-500">· {myCount} mine · {free.length} not taken · {onShift.length - myCount - free.length} with other supervisors</span></span>}
