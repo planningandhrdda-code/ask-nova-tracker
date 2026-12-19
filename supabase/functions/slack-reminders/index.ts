@@ -119,7 +119,7 @@ async function computeStars(db: SupabaseClient, date: string, shift: 'morning' |
   const stars = list.filter((x) => x.resolved > 0).sort((a, b) => b.resolved - a.resolved).slice(0, 2).map((x) => ({ ...x, share: Math.round((x.resolved / total) * 100) }))
   return { stars, total, people: list.length }
 }
-async function renderStars(db: SupabaseClient, date: string, shift: 'morning' | 'night') {
+async function renderStars(db: SupabaseClient, date: string, shift: 'morning' | 'night', note?: string | null) {
   const st = await computeStars(db, date, shift)
   if (!st) return null
   const night = shift === 'night'
@@ -130,7 +130,8 @@ async function renderStars(db: SupabaseClient, date: string, shift: 'morning' | 
   const text = `:star2: *Thank you, ${night ? 'night' : 'morning'} shift team!* :clap:\n` +
     `A big thank you to ${who(a)} for leading the ${night ? 'night' : 'morning'} with *${a.resolved}* resolved chats` +
     (b ? ` and to ${who(b)} with *${b.resolved}*` : '') + `. Amazing work! :trophy:\n` +
-    `The whole team resolved *${st.total}* chats this shift. Thank you all for your effort :heart:`
+    `The whole team resolved *${st.total}* chats this shift. Thank you all for your effort :heart:` +
+    (note ? `\n\n${note}` : '')
   return { png: new Resvg(svg, { fitTo: { mode: 'width', value: 1200 } }).render().asPng(), text }
 }
 
@@ -169,7 +170,7 @@ async function tick(db: SupabaseClient, token: string, cfg: any, settings: any) 
     if (!cfg.stars_enabled || !t || hm < t.slice(0, 5) || now.getTime() - at(today, t).getTime() >= 3 * 3600e3) return
     const date = shift === 'night' && t.slice(0, 5) < '12:00' ? addDays(today, -1) : today
     const ok = await once(db, `stars:${shift}:${date}`, null, 'stars', async () => {
-      const r = await renderStars(db, date, shift)
+      const r = await renderStars(db, date, shift, cfg.stars_note)
       if (!r) return // nobody resolved anything: nothing to post
       await uploadPng(token, cfg.channel_id, r.png, `shift-stars-${date}-${shift}.png`, `Shift stars ${date}`, r.text)
     })
@@ -319,7 +320,7 @@ Deno.serve(async (req) => {
       if (req.headers.get('x-cron-key') !== secret?.cron_key) return json({ error: 'bad key' }, 401)
       const { png, empty } = await renderDay(db, cairo().date, 'both')
       const st = body.date ? await computeStars(db, body.date, body.shift) : null
-      const r = body.date ? await renderStars(db, body.date, body.shift) : null
+      const r = body.date ? await renderStars(db, body.date, body.shift, cfg?.stars_note) : null
       return json({ ok: true, bytes: png.length, empty, stars: st, starsBytes: r?.png.length, starsText: r?.text })
     }
 
@@ -333,7 +334,7 @@ Deno.serve(async (req) => {
     const { date: today } = cairo()
 
     if (body.action === 'preview_stars') {
-      const r = await renderStars(db, body.date, body.shift)
+      const r = await renderStars(db, body.date, body.shift, cfg?.stars_note)
       if (!r) return json({ error: 'No resolved chats for that shift' }, 400)
       let s = ''; for (let i = 0; i < r.png.length; i += 0x8000) s += String.fromCharCode(...r.png.subarray(i, i + 0x8000))
       return json({ png: btoa(s), text: r.text })
