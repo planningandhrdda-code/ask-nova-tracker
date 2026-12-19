@@ -97,6 +97,14 @@ function Options() {
           <Field label="Channel post time (every day)" hint="Picture of today's morning + night shifts in the channel."><input className="input" type="time" value={String(data.daily_post_time).slice(0, 5)} onChange={(e) => set('daily_post_time', e.target.value)} /></Field>
           <Field label="Extra night post time (optional)" hint="Leave empty for no second post."><input className="input" type="time" value={data.night_post_time ? String(data.night_post_time).slice(0, 5) : ''} onChange={(e) => set('night_post_time', e.target.value || null)} /></Field>
         </div>
+        <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 space-y-3">
+          <label className="flex items-center gap-2 text-sm font-semibold"><input type="checkbox" checked={data.stars_enabled} onChange={(e) => set('stars_enabled', e.target.checked)} />"Shift stars" thank-you post at the end of each shift</label>
+          <p className="text-xs text-slate-600">Picture in the channel thanking the 2 assistants with the most resolved chats, with their shift details (share of chats, check in/out, time worked, quality score).</p>
+          <div className="grid md:grid-cols-2 gap-4">
+            <Field label="After the morning shift"><input className="input" type="time" value={String(data.stars_morning_time).slice(0, 5)} onChange={(e) => set('stars_morning_time', e.target.value)} /></Field>
+            <Field label="After the night shift"><input className="input" type="time" value={String(data.stars_night_time).slice(0, 5)} onChange={(e) => set('stars_night_time', e.target.value)} /></Field>
+          </div>
+        </div>
         <div className="grid md:grid-cols-3 gap-4">{NUMS.map(([k, l, hint]) => <Field key={k} label={l} hint={hint}><input className="input" type="number" min={1} value={data[k]} onChange={(e) => set(k, Number(e.target.value))} /></Field>)}</div>
         <div className="grid sm:grid-cols-2 gap-2">{TOGGLES.map(([k, l]) => <label key={k} className="flex items-center gap-2 text-sm"><input type="checkbox" checked={data[k]} onChange={(e) => set(k, e.target.checked)} />{l}</label>)}</div>
         <Field label="Channel ID" hint="Default is #supportteam-announcement."><input className="input !w-60" value={data.channel_id} onChange={(e) => set('channel_id', e.target.value.trim())} /></Field>
@@ -184,7 +192,7 @@ function People() {
   )
 }
 
-const KIND: Record<string, string> = { channel: 'Channel picture', before: 'Before shift', late: 'Late check-in', idle: 'Nothing logged' }
+const KIND: Record<string, string> = { channel: 'Channel picture', stars: 'Shift stars', before: 'Before shift', late: 'Late check-in', idle: 'Nothing logged' }
 function SentLog() {
   const { data, loading, reload } = useLoad(async () => (await supabase.from('slack_sent').select('key, kind, sent_at, ok, error, profiles(full_name)').order('sent_at', { ascending: false }).limit(60)).data ?? [])
   return (

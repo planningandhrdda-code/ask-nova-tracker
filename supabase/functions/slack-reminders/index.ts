@@ -6,7 +6,7 @@
 import { createClient, SupabaseClient } from 'npm:@supabase/supabase-js@2'
 import satori from 'npm:satori@0.12.2'
 import { initWasm, Resvg } from 'npm:@resvg/resvg-wasm@2.6.2'
-import { dayCard } from './card.js'
+import { dayCard, starsCard } from './card.js'
 
 const APP_URL = 'https://planningandhrdda-code.github.io/ask-nova-tracker/'
 const TZ = 'Africa/Cairo'
@@ -87,6 +87,53 @@ async function renderDay(db: SupabaseClient, date: string, which: 'both' | 'nigh
 }
 
 // ---------- the 5-minute tick ----------
+// ---------- end-of-shift stars ----------
+const hm12 = (ts: string) => new Date(ts).toLocaleTimeString('en-US', { timeZone: TZ, hour: 'numeric', minute: '2-digit' })
+async function computeStars(db: SupabaseClient, date: string, shift: 'morning' | 'night') {
+  const { data: att } = await db.from('attendance').select('user_id, check_in_at, check_out_at, profiles!attendance_user_id_fkey(full_name, role, slack_user_id)').eq('work_date', date).eq('shift', shift)
+  const rows = (att ?? []).filter((a: any) => a.profiles?.role === 'assistant')
+  if (!rows.length) return null
+  const ids = rows.map((a: any) => a.user_id)
+  const [{ data: reps }, { data: lives }, { data: revs }] = await Promise.all([
+    db.from('assistant_daily_reports').select('assistant_id, chats_resolved').eq('work_date', date).eq('shift', shift).in('assistant_id', ids),
+    db.from('live_counts').select('assistant_id, chats_resolved').eq('work_date', date).eq('shift', shift).in('assistant_id', ids),
+    db.from('chat_reviews').select('accuracy, clarity, tone, supervision_records!inner(assistant_id, supervisor_shifts!inner(work_date, shift))').eq('supervision_records.supervisor_shifts.work_date', date).eq('supervision_records.supervisor_shifts.shift', shift),
+  ])
+  const rep = Object.fromEntries((reps ?? []).map((r: any) => [r.assistant_id, r.chats_resolved]))
+  const live = Object.fromEntries((lives ?? []).map((r: any) => [r.assistant_id, r.chats_resolved]))
+  const list = rows.map((a: any) => {
+    const mine = (revs ?? []).filter((r: any) => r.supervision_records?.assistant_id === a.user_id)
+    const sc = mine.map((r: any) => [r.accuracy, r.clarity, r.tone].filter((x) => x != null)).filter((x: number[]) => x.length).map((x: number[]) => x.reduce((s, v) => s + v, 0) / x.length)
+    const outAt = a.check_out_at ?? null
+    const mins = outAt ? Math.round((new Date(outAt).getTime() - new Date(a.check_in_at).getTime()) / 60000) : null
+    return {
+      id: a.user_id, slack: a.profiles.slack_user_id, name: a.profiles.full_name,
+      resolved: Number(rep[a.user_id] ?? live[a.user_id] ?? 0),
+      inOut: `${hm12(a.check_in_at)} \u2013 ${outAt ? hm12(outAt) : 'now'}`,
+      worked: mins == null ? '\u2014' : `${Math.floor(mins / 60)}h ${String(mins % 60).padStart(2, '0')}m`,
+      reviews: mine.length, score: sc.length ? (sc.reduce((s: number, v: number) => s + v, 0) / sc.length).toFixed(1) : null,
+    }
+  })
+  const total = list.reduce((s, x) => s + x.resolved, 0)
+  if (!total) return null
+  const stars = list.filter((x) => x.resolved > 0).sort((a, b) => b.resolved - a.resolved).slice(0, 2).map((x) => ({ ...x, share: Math.round((x.resolved / total) * 100) }))
+  return { stars, total, people: list.length }
+}
+async function renderStars(db: SupabaseClient, date: string, shift: 'morning' | 'night') {
+  const st = await computeStars(db, date, shift)
+  if (!st) return null
+  const night = shift === 'night'
+  const fonts = await assets()
+  const svg = await satori(starsCard({ dark: night, title: night ? 'Thank you, night shift heroes!' : 'Thank you, morning shift heroes!', shiftLabel: night ? 'Night shift' : 'Morning shift', dateLabel: dayLabel(date), stars: st.stars, total: st.total, people: st.people }) as any, { width: 1200, fonts: fonts as any })
+  const who = (p: any) => (p.slack ? `<@${p.slack}>` : `*${p.name}*`)
+  const [a, b] = st.stars
+  const text = `:star2: *Thank you, ${night ? 'night' : 'morning'} shift team!* :clap:\n` +
+    `A big thank you to ${who(a)} for leading the ${night ? 'night' : 'morning'} with *${a.resolved}* resolved chats` +
+    (b ? ` and to ${who(b)} with *${b.resolved}*` : '') + `. Amazing work! :trophy:\n` +
+    `The whole team resolved *${st.total}* chats this shift. Thank you all for your effort :heart:`
+  return { png: new Resvg(svg, { fitTo: { mode: 'width', value: 1200 } }).render().asPng(), text }
+}
+
 type Entry = { user_id: string; work_date: string; shift: 'morning' | 'night'; start_time: string | null; end_time: string | null; work_place: string | null; p: any }
 
 async function once(db: SupabaseClient, key: string, user_id: string | null, kind: string, send: () => Promise<void>) {
@@ -94,7 +141,7 @@ async function once(db: SupabaseClient, key: string, user_id: string | null, kin
   if (!data) return false // already sent
   try { await send() } catch (e) {
     // the channel picture is retried on the next tick (e.g. bot not invited yet); DMs are logged as failed
-    if (kind === 'channel') { await db.from('slack_sent').delete().eq('key', key); return false }
+    if (kind === 'channel' || kind === 'stars') { await db.from('slack_sent').delete().eq('key', key); return false }
     await db.from('slack_sent').update({ ok: false, error: String((e as Error).message ?? e).slice(0, 300) }).eq('key', key)
     return false
   }
@@ -116,6 +163,20 @@ async function tick(db: SupabaseClient, token: string, cfg: any, settings: any) 
     : null
   await postAt(cfg.daily_post_time, 'both', `Good morning team :sunny: Here are today's shifts (${dayLabel(today)}). Please check in on the app when your shift starts: ${APP_URL}`)
   await postAt(cfg.night_post_time, 'night', `Good evening team :crescent_moon: Tonight's shift. Please check in on the app at 8 PM: ${APP_URL}`)
+
+  // end-of-shift thank-you for the top 2 assistants
+  const starsAt = async (t: string | null, shift: 'morning' | 'night') => {
+    if (!cfg.stars_enabled || !t || hm < t.slice(0, 5) || now.getTime() - at(today, t).getTime() >= 3 * 3600e3) return
+    const date = shift === 'night' && t.slice(0, 5) < '12:00' ? addDays(today, -1) : today
+    const ok = await once(db, `stars:${shift}:${date}`, null, 'stars', async () => {
+      const r = await renderStars(db, date, shift)
+      if (!r) return // nobody resolved anything: nothing to post
+      await uploadPng(token, cfg.channel_id, r.png, `shift-stars-${date}-${shift}.png`, `Shift stars ${date}`, r.text)
+    })
+    if (ok) out.push('stars ' + shift)
+  }
+  await starsAt(cfg.stars_morning_time, 'morning')
+  await starsAt(cfg.stars_night_time, 'night')
 
   // 2) personal reminders
   const { data: ents } = await db.from('schedule_entries')
@@ -257,7 +318,9 @@ Deno.serve(async (req) => {
     if (body.action === 'selftest') { // renders today's picture without sending anything
       if (req.headers.get('x-cron-key') !== secret?.cron_key) return json({ error: 'bad key' }, 401)
       const { png, empty } = await renderDay(db, cairo().date, 'both')
-      return json({ ok: true, bytes: png.length, empty })
+      const st = body.date ? await computeStars(db, body.date, body.shift) : null
+      const r = body.date ? await renderStars(db, body.date, body.shift) : null
+      return json({ ok: true, bytes: png.length, empty, stars: st, starsBytes: r?.png.length, starsText: r?.text })
     }
 
     // manager only below
@@ -269,6 +332,12 @@ Deno.serve(async (req) => {
     const token = secret?.bot_token
     const { date: today } = cairo()
 
+    if (body.action === 'preview_stars') {
+      const r = await renderStars(db, body.date, body.shift)
+      if (!r) return json({ error: 'No resolved chats for that shift' }, 400)
+      let s = ''; for (let i = 0; i < r.png.length; i += 0x8000) s += String.fromCharCode(...r.png.subarray(i, i + 0x8000))
+      return json({ png: btoa(s), text: r.text })
+    }
     if (body.action === 'preview') {
       const { png } = await renderDay(db, body.date ?? today, body.which ?? 'both')
       let s = ''; for (let i = 0; i < png.length; i += 0x8000) s += String.fromCharCode(...png.subarray(i, i + 0x8000))

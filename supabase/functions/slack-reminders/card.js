@@ -64,3 +64,55 @@ export function dayCard(d) {
     ...blocks,
   ])
 }
+
+// ---------- end-of-shift "Shift stars" thank-you picture ----------
+const GOLD = { ring: '#f59e0b', soft: '#fffbeb', ink: '#92400e', medal: 'linear-gradient(135deg, #fde68a, #f59e0b)' }
+const SILVER = { ring: '#94a3b8', soft: '#f8fafc', ink: '#334155', medal: 'linear-gradient(135deg, #f1f5f9, #94a3b8)' }
+
+function stat(label, value, c, size = 30) {
+  return h('div', { flexDirection: 'column', alignItems: 'center', justifyContent: 'center', background: '#fff', borderRadius: 16, padding: '12px 10px', flex: 1, border: `1px solid ${c.ring}55` }, [
+    txt(value, { fontSize: size, fontWeight: 800, color: '#0f172a' }),
+    txt(label, { fontSize: 16, fontWeight: 600, color: '#64748b', marginTop: 2, textAlign: 'center' }),
+  ])
+}
+
+function starRow(p, rank) {
+  const c = rank === 1 ? GOLD : SILVER
+  return h('div', { flexDirection: 'column', gap: 16, background: c.soft, border: `3px solid ${c.ring}`, borderRadius: 28, padding: '24px 28px' }, [
+    h('div', { alignItems: 'center', gap: 20 }, [
+      h('div', { width: 84, height: 84, borderRadius: 999, backgroundImage: c.medal, alignItems: 'center', justifyContent: 'center', border: '4px solid #fff', boxShadow: '0 4px 12px rgba(0,0,0,0.15)' }, [txt(`#${rank}`, { fontSize: 34, fontWeight: 800, color: c.ink })]),
+      h('div', { flexDirection: 'column', flex: 1 }, [
+        txt(p.name, { fontSize: 40, fontWeight: 800, color: '#0f172a' }),
+        txt(rank === 1 ? 'Top resolver of the shift' : 'Second top resolver', { fontSize: 20, fontWeight: 700, color: c.ink }),
+      ]),
+      h('div', { flexDirection: 'column', alignItems: 'flex-end' }, [
+        txt(String(p.resolved), { fontSize: 64, fontWeight: 800, color: c.ink, lineHeight: 1 }),
+        txt('chats resolved', { fontSize: 18, fontWeight: 700, color: '#64748b' }),
+      ]),
+    ]),
+    h('div', { gap: 12 }, [
+      stat('of the shift\u2019s chats', `${p.share}%`, c),
+      stat('check in \u2013 check out', p.inOut, c, 24),
+      stat('time worked', p.worked, c),
+      stat(p.reviews ? `quality score \u00b7 ${p.reviews} reviewed` : 'quality score', p.score ? `${p.score} / 5` : '\u2014', c),
+    ]),
+  ])
+}
+
+/** @param {{title:string, dateLabel:string, shiftLabel:string, stars:any[], total:number, people:number, dark:boolean}} d */
+export function starsCard(d) {
+  const bg = d.dark ? 'linear-gradient(160deg, #1e1b4b 0%, #4c1d95 100%)' : 'linear-gradient(160deg, #fff7ed 0%, #fde68a 100%)'
+  const ink = d.dark ? '#fff' : '#0f172a'
+  const sub = d.dark ? '#c4b5fd' : '#9a3412'
+  return h('div', { width: 1200, flexDirection: 'column', gap: 24, padding: 40, backgroundImage: bg, fontFamily: 'Inter' }, [
+    h('div', { flexDirection: 'column', alignItems: 'center', gap: 6 }, [
+      txt('SHIFT STARS', { fontSize: 22, fontWeight: 800, letterSpacing: 6, color: sub }),
+      txt(d.title, { fontSize: 50, fontWeight: 800, color: ink, textAlign: 'center' }),
+      txt(`${d.shiftLabel} \u00b7 ${d.dateLabel}`, { fontSize: 24, fontWeight: 600, color: sub }),
+    ]),
+    ...d.stars.map((p, i) => starRow(p, i + 1)),
+    h('div', { justifyContent: 'center' }, [
+      txt(`The whole team resolved ${d.total} chats this shift (${d.people} assistants). Thank you all!`, { fontSize: 22, fontWeight: 700, color: ink, background: d.dark ? 'rgba(255,255,255,0.12)' : 'rgba(255,255,255,0.7)', borderRadius: 999, padding: '10px 24px' }),
+    ]),
+  ])
+}
