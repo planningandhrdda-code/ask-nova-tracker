@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Pencil, Plus } from 'lucide-react'
+import { CalendarClock, Pencil, Plus } from 'lucide-react'
 import { supabase } from '../../lib/supabase'
 import { useAuth } from '../../lib/auth'
 import { byId, useLoad, useTeam } from '../../lib/hooks'
@@ -16,6 +16,7 @@ export default function Lessons() {
   const [editLesson, setEditLesson] = useState<any>(null)
   const [logFor, setLogFor] = useState<any>(null)
   const [editing, setEditing] = useState<any>(null)
+  const [planFor, setPlanFor] = useState<any>(null) // { lesson, session? } schedule / move a discussion
   const [msg, setMsg] = useState<string | null>(null)
   const { data, loading, reload } = useLoad(async () => {
     const [l, s] = await Promise.all([
@@ -34,7 +35,8 @@ export default function Lessons() {
       <PageHeader title={isManager ? 'Lessons & Discussions' : 'Lesson Discussions'} subtitle={isManager ? 'Weekly lesson (released Friday) and each supervisor\'s discussion session.' : `Your group: ${myGroup.map((a) => a.full_name).join(', ') || 'no assistants assigned yet'}`}
         actions={<>
           {isManager && <button className="btn-secondary" onClick={() => setAdding(true)}><Plus size={16} /> Add lesson</button>}
-          <button className="btn-primary" onClick={() => setLogFor({})}><Plus size={16} /> Add discussion session</button>
+          {!isManager && <button className="btn-primary" onClick={() => setPlanFor({ lesson: data.lessons[0] ?? null })}><CalendarClock size={16} /> Schedule discussion</button>}
+          <button className="btn-secondary" onClick={() => setLogFor({})}><Plus size={16} /> Add discussion session</button>
         </>} />
       {msg && <Success>{msg}</Success>}
       <SessionsList sessions={data.sessions.filter((x: any) => isManager || x.supervisor_id === me.id)} lessons={data.lessons} people={people} onEdit={setEditing} />
@@ -47,7 +49,8 @@ export default function Lessons() {
           const sessions = data.sessions.filter((s: any) => s.lesson_id === l.id && (isManager || s.supervisor_id === me.id))
           return (
             <Card key={l.id} title={<span>{l.title} <span className="text-slate-400 font-normal text-sm">· {fmtDate(l.released_on)}</span></span>}
-              actions={isManager ? <button className="btn-secondary !py-1" onClick={() => setEditLesson(l)}><Pencil size={14} /> Edit</button> : <button className="btn-primary !py-1" onClick={() => setLogFor(l)}>Log discussion session</button>}>
+              actions={isManager ? <button className="btn-secondary !py-1" onClick={() => setEditLesson(l)}><Pencil size={14} /> Edit</button>
+                : !sessions.length && <button className="btn-primary !py-1" onClick={() => setPlanFor({ lesson: l })}><CalendarClock size={14} /> Schedule discussion</button>}>
               <div className="grid lg:grid-cols-2 gap-6 text-sm">
                 <div>
                   <div className="label">Watched</div>
@@ -57,15 +60,11 @@ export default function Lessons() {
                 </div>
                 <div>
                   <div className="label">Discussion sessions</div>
-                  {isManager && <div className="flex flex-wrap gap-2 mb-2">{supervisors.map((s) => { const has = sessions.some((x: any) => x.supervisor_id === s.id); return <Badge key={s.id} tone={has ? 'green' : 'amber'}>{s.full_name.split(' ')[0]}: {has ? 'done' : 'not yet'}</Badge> })}</div>}
-                  {!sessions.length ? <p className="text-slate-400">No sessions logged.</p> : sessions.map((s: any) => {
-                    const att = s.discussion_attendance
-                    return <div key={s.id} className="rounded-lg border border-slate-200 p-2 mb-2">
-                      <div className="text-xs text-slate-500">{s.title && <b className="text-slate-700">{s.title} · </b>}{people[s.supervisor_id]?.full_name} · {fmtDateTime(s.held_at)} · attended {att.filter((a: any) => a.attended).length}/{att.length}</div>
-                      <div className="text-xs mt-1">{att.filter((a: any) => !a.attended).length > 0 && <span className="text-rose-600">Absent: {att.filter((a: any) => !a.attended).map((a: any) => people[a.assistant_id]?.full_name).join(', ')}</span>}</div>
-                      {s.notes && <div className="text-xs text-slate-600 mt-1">{s.notes}</div>}
-                    </div>
-                  })}
+                  {isManager ? <PlanTable sessions={sessions} supervisors={supervisors} assistants={assistants} people={people} />
+                    : !sessions.length ? <p className="text-slate-400">Not scheduled yet. Press "Schedule discussion" to tell your group when it will be.</p>
+                    : sessions.map((s: any) => <SessionBox key={s.id} s={s} people={people}
+                        onLog={() => setEditing({ ...s, _group: myGroup })} onMove={() => setPlanFor({ lesson: l, session: s })}
+                        onCancel={async () => { if (!window.confirm('Cancel this scheduled discussion?')) return; await supabase.from('discussion_sessions').delete().eq('id', s.id); setMsg('Discussion cancelled.'); reload() }} />)}
                 </div>
               </div>
             </Card>
@@ -76,8 +75,10 @@ export default function Lessons() {
       {editLesson && <AddLesson key={editLesson.id} open lesson={editLesson} onClose={() => setEditLesson(null)} onDone={() => { setEditLesson(null); setMsg('Lesson updated.'); reload() }} />}
       <LogSession lesson={logFor} group={myGroup} lessons={data.lessons} onClose={() => setLogFor(null)} onDone={() => { setLogFor(null); setMsg('Session saved.'); reload() }} />
       {editing && <LogSession lesson={editing} session={editing}
-        group={(team.data ?? []).filter((a) => editing.discussion_attendance.some((x: any) => x.assistant_id === a.id))}
+        group={editing.status === 'scheduled' ? (isManager ? assistants.filter((a) => a.discussion_supervisor_id === editing.supervisor_id) : myGroup) : (team.data ?? []).filter((a) => editing.discussion_attendance.some((x: any) => x.assistant_id === a.id))}
         lessons={data.lessons} onClose={() => setEditing(null)} onDone={() => { setEditing(null); setMsg('Session updated.'); reload() }} />}
+      {planFor && <PlanModal key={planFor.session?.id ?? planFor.lesson?.id ?? 'new'} lesson={planFor.lesson} session={planFor.session} lessons={data.lessons}
+        onClose={() => setPlanFor(null)} onDone={(m: string) => { setPlanFor(null); setMsg(m); reload() }} />}
     </>
   )
 }
@@ -112,7 +113,7 @@ function LogSession({ lesson, session, group, lessons, onClose, onDone }: any) {
     setLoadedFor(lesson); setErr(null)
     if (session) { // editing: start from what was saved
       const saved = Object.fromEntries(session.discussion_attendance.map((x: any) => [x.assistant_id, { attended: x.attended, participation: x.participation, note: x.note ?? '' }]))
-      setRows(Object.fromEntries(group.map((a: any) => [a.id, saved[a.id] ?? { attended: false, participation: null, note: '' }])))
+      setRows(Object.fromEntries(group.map((a: any) => [a.id, saved[a.id] ?? { attended: session.status === 'scheduled', participation: null, note: '' }])))
       setHeldAt(new Date(session.held_at).toLocaleString('sv-SE').replace(' ', 'T').slice(0, 16)) // same local time the form saves with
       setNotes(session.notes ?? ''); setTitle(session.title ?? ''); setLessonId(session.lesson_id ?? '')
     } else {
@@ -122,10 +123,10 @@ function LogSession({ lesson, session, group, lessons, onClose, onDone }: any) {
   }
   const attended = Object.values(rows).filter((r) => r.attended).length
   return (
-    <Modal open={!!lesson} onClose={onClose} title={session ? 'Edit discussion session' : 'Add discussion session'}>
+    <Modal open={!!lesson} onClose={onClose} title={session?.status === 'scheduled' ? 'Log what happened in the discussion' : session ? 'Edit discussion session' : 'Add discussion session'}>
       <form className="space-y-3" onSubmit={async (e) => {
         e.preventDefault(); setErr(null)
-        const fields = { title, lesson_id: lessonId || null, held_at: new Date(heldAt).toISOString(), notes: notes || null }
+        const fields = { title, lesson_id: lessonId || null, held_at: new Date(heldAt).toISOString(), notes: notes || null, status: 'done' }
         const { data: s, error } = session
           ? await supabase.from('discussion_sessions').update(fields).eq('id', session.id).select().single()
           : await supabase.from('discussion_sessions').insert(fields).select().single()
@@ -173,10 +174,11 @@ function SessionsList({ sessions, lessons, people, onEdit }: any) {
               <tr key={s.id}>
                 <td className="font-medium">{s.title ?? lessons.find((l: any) => l.id === s.lesson_id)?.title ?? 'Discussion'}</td>
                 <td className="whitespace-nowrap">{fmtDateTime(s.held_at)}</td><td>{people[s.supervisor_id]?.full_name}</td>
+                {s.status === 'scheduled' ? <td colSpan={2}><Badge tone={new Date(s.held_at) < new Date() ? 'red' : 'blue'}>{new Date(s.held_at) < new Date() ? 'Time passed · details not logged' : 'Scheduled'}</Badge></td> : <>
                 <td><Badge tone="green">{att.length - absent.length}</Badge></td>
-                <td>{absent.length ? <span className="text-rose-600 text-xs">{absent.map((a: any) => people[a.assistant_id]?.full_name).join(', ')}</span> : <Badge>0</Badge>}</td>
-                <td className="whitespace-nowrap"><button className="text-xs text-brand-700 underline" onClick={() => setOpen(open === s.id ? null : s.id)}>{open === s.id ? 'Hide' : 'Feedback'}</button>
-                  <button className="text-xs text-brand-700 underline ml-3" onClick={() => onEdit(s)}>Edit</button></td>
+                <td>{absent.length ? <span className="text-rose-600 text-xs">{absent.map((a: any) => people[a.assistant_id]?.full_name).join(', ')}</span> : <Badge>0</Badge>}</td></>}
+                <td className="whitespace-nowrap">{s.status !== 'scheduled' && <button className="text-xs text-brand-700 underline mr-3" onClick={() => setOpen(open === s.id ? null : s.id)}>{open === s.id ? 'Hide' : 'Feedback'}</button>}
+                  <button className="text-xs text-brand-700 underline" onClick={() => onEdit(s)}>{s.status === 'scheduled' ? 'Log details' : 'Edit'}</button></td>
               </tr>,
               open === s.id && <tr key={s.id + 'x'}><td colSpan={6} className="bg-slate-50">
                 {s.notes && <p className="text-sm mb-2"><b>Notes:</b> {s.notes}</p>}
@@ -189,5 +191,76 @@ function SessionsList({ sessions, lessons, people, onEdit }: any) {
           })}</tbody></table></div>
       )}
     </Card>
+  )
+}
+
+const supName = (people: any, id: string) => people[id]?.full_name ?? '—'
+const overdue = (s: any) => s.status === 'scheduled' && new Date(s.held_at) < new Date()
+
+// Manager: for one lesson, when each supervisor will hold (or held) the discussion.
+function PlanTable({ sessions, supervisors, assistants, people }: any) {
+  const withGroup = supervisors.filter((s: any) => assistants.some((a: any) => a.discussion_supervisor_id === s.id))
+  return (
+    <div className="overflow-x-auto"><table className="tbl text-xs">
+      <thead><tr><th>Supervisor</th><th>Discussion time</th><th>Status</th><th>Attended</th></tr></thead>
+      <tbody>{withGroup.map((sup: any) => {
+        const ss = sessions.filter((x: any) => x.supervisor_id === sup.id)
+        const group = assistants.filter((a: any) => a.discussion_supervisor_id === sup.id).length
+        if (!ss.length) return <tr key={sup.id}><td className="font-medium whitespace-nowrap">{sup.full_name}</td><td className="text-slate-400">—</td><td><Badge tone="amber">Not scheduled</Badge></td><td>—</td></tr>
+        return ss.map((s: any) => {
+          const att = s.discussion_attendance
+          return <tr key={s.id}><td className="font-medium whitespace-nowrap">{sup.full_name}</td><td className="whitespace-nowrap">{fmtDateTime(s.held_at)}</td>
+            <td>{s.status === 'done' ? <Badge tone="green">Done · logged</Badge> : overdue(s) ? <Badge tone="red">Time passed · not logged</Badge> : <Badge tone="blue">Scheduled</Badge>}</td>
+            <td>{s.status === 'done' ? `${att.filter((a: any) => a.attended).length}/${att.length}` : `group of ${group}`}</td></tr>
+        })
+      })}</tbody></table></div>
+  )
+}
+
+// Supervisor: their discussion for a lesson, with the next step.
+function SessionBox({ s, people, onLog, onMove, onCancel }: any) {
+  const att = s.discussion_attendance
+  return (
+    <div className={`rounded-lg border p-3 mb-2 ${s.status === 'done' ? 'border-emerald-200 bg-emerald-50/50' : overdue(s) ? 'border-rose-200 bg-rose-50/50' : 'border-blue-200 bg-blue-50/50'}`}>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div><div className="font-semibold">{s.title ?? 'Discussion'}</div>
+          <div className="text-xs text-slate-600">{fmtDateTime(s.held_at)} · {supName(people, s.supervisor_id)}{s.status === 'done' && ` · attended ${att.filter((a: any) => a.attended).length}/${att.length}`}</div></div>
+        {s.status === 'done' ? <Badge tone="green">Done · logged</Badge> : overdue(s) ? <Badge tone="red">Log the details</Badge> : <Badge tone="blue">Scheduled</Badge>}
+      </div>
+      {s.meeting_link && <a href={s.meeting_link} target="_blank" className="text-xs text-brand-700 underline">Meeting link</a>}
+      {s.status === 'scheduled' && <div className="flex flex-wrap gap-2 mt-2">
+        <button className="btn-primary !py-1 !px-3 text-xs" onClick={onLog}>Log details (after the discussion)</button>
+        <button className="btn-secondary !py-1 !px-3 text-xs" onClick={onMove}>Change time</button>
+        <button className="text-xs text-rose-600 underline" onClick={onCancel}>Cancel</button></div>}
+      {s.status === 'done' && <button className="text-xs text-brand-700 underline mt-1" onClick={onLog}>Edit details</button>}
+    </div>
+  )
+}
+
+// Supervisor plans the discussion before it happens; the group sees it under the lesson.
+function PlanModal({ lesson, session, lessons, onClose, onDone }: any) {
+  const local = (iso: string) => new Date(iso).toLocaleString('sv-SE').replace(' ', 'T').slice(0, 16)
+  const [v, setV] = useState({
+    lesson_id: session?.lesson_id ?? lesson?.id ?? '', title: session?.title ?? (lesson ? `Discussion: ${lesson.title}` : ''),
+    held_at: session ? local(session.held_at) : '', meeting_link: session?.meeting_link ?? '', notes: session?.notes ?? '',
+  })
+  const [err, setErr] = useState<string | null>(null)
+  return (
+    <Modal open onClose={onClose} title={session ? 'Change discussion time' : 'Schedule a discussion'}>
+      <form className="space-y-3" onSubmit={async (e) => {
+        e.preventDefault(); setErr(null)
+        const fields = { lesson_id: v.lesson_id || null, title: v.title, held_at: new Date(v.held_at).toISOString(), meeting_link: v.meeting_link || null, notes: v.notes || null, status: 'scheduled' }
+        const { error } = session ? await supabase.from('discussion_sessions').update(fields).eq('id', session.id) : await supabase.from('discussion_sessions').insert(fields)
+        if (error) setErr(error.message); else onDone(session ? 'Discussion time changed. Your group was told.' : 'Discussion scheduled. Your group will see it under the lesson.')
+      }}>
+        <Field label="Lesson"><select className="input" required value={v.lesson_id} onChange={(e) => { const l = lessons.find((x: any) => x.id === e.target.value); setV({ ...v, lesson_id: e.target.value, title: l ? `Discussion: ${l.title}` : v.title }) }}>
+          <option value="">—</option>{lessons.map((l: any) => <option key={l.id} value={l.id}>{l.title}</option>)}</select></Field>
+        <Field label="Session name"><input className="input" required value={v.title} onChange={(e) => setV({ ...v, title: e.target.value })} /></Field>
+        <Field label="Day and time"><input className="input" type="datetime-local" required value={v.held_at} onChange={(e) => setV({ ...v, held_at: e.target.value })} /></Field>
+        <Field label="Meeting link (optional)"><input className="input" value={v.meeting_link} onChange={(e) => setV({ ...v, meeting_link: e.target.value })} placeholder="Google Meet / Zoom link" /></Field>
+        <Field label="Note for the assistants (optional)"><textarea className="input" value={v.notes} onChange={(e) => setV({ ...v, notes: e.target.value })} placeholder="e.g. Watch the lesson before and bring 2 questions" /></Field>
+        <ErrorBox error={err} /><button className="btn-primary w-full">{session ? 'Save new time' : 'Schedule'}</button>
+      </form>
+    </Modal>
   )
 }

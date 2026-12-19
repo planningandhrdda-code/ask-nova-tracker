@@ -6,7 +6,7 @@ import { supabase } from '../../lib/supabase'
 import { useAuth } from '../../lib/auth'
 import { useLoad } from '../../lib/hooks'
 import { Badge, Card, ErrorBox, Field, Loading, PageHeader, Stat, Success, shiftBadge } from '../../lib/ui'
-import { addDays, currentShift, fmtDate, fmtTime, monthStart, todayCairo, weekStart } from '../../lib/time'
+import { addDays, currentShift, fmtDate, fmtDateTime, fmtTime, monthStart, todayCairo, weekStart } from '../../lib/time'
 
 export default function AssistantToday() {
   const { profile } = useAuth()
@@ -27,7 +27,10 @@ export default function AssistantToday() {
       supabase.from('lessons').select('*, lesson_views(user_id)').order('released_on', { ascending: false }).limit(1).maybeSingle(),
       supabase.from('assistant_daily_reports').select('work_date, chats_resolved').eq('assistant_id', me.id).gte('work_date', monthStart(today)),
     ])
-    return { att: att.data, rep: rep.data, sched: sched.data ?? [], recs: recs.data ?? [], lesson: lesson.data, month: month.data ?? [] }
+    // My discussion for this lesson (planned by my discussion supervisor).
+    const disc = lesson.data && me.discussion_supervisor_id ? (await supabase.from('discussion_sessions').select('*, discussion_attendance(assistant_id, attended), profiles:supervisor_id(full_name)')
+      .eq('lesson_id', lesson.data.id).eq('supervisor_id', me.discussion_supervisor_id).order('held_at')).data ?? [] : []
+    return { att: att.data, rep: rep.data, sched: sched.data ?? [], recs: recs.data ?? [], lesson: lesson.data, month: month.data ?? [], disc }
   }, [workDate, shift])
 
 
@@ -119,6 +122,17 @@ export default function AssistantToday() {
               {data.lesson.link && <a className="text-brand-700 underline" href={data.lesson.link} target="_blank">Open lesson</a>}
               {watched ? <div className="text-emerald-700 flex items-center gap-2"><CheckCircle2 size={16} /> You marked it as watched</div> :
                 <button className="btn-primary" onClick={() => run(() => supabase.from('lesson_views').insert({ lesson_id: data.lesson.id, user_id: me.id }), 'Marked as watched.')}>I watched it</button>}
+              <div className="border-t border-slate-100 pt-3">
+                <div className="label">Discussion</div>
+                {!data.disc.length ? <p className="text-slate-400">Your supervisor hasn't set the discussion time yet.</p> : data.disc.map((d: any) => {
+                  const mine = d.discussion_attendance.find((a: any) => a.assistant_id === me.id)
+                  return <div key={d.id} className={`rounded-lg border p-3 mb-2 ${d.status === 'done' ? 'border-emerald-200 bg-emerald-50/50' : 'border-blue-200 bg-blue-50'}`}>
+                    <div className="font-semibold">{fmtDateTime(d.held_at)} <span className="font-normal text-slate-600">with {d.profiles?.full_name}</span></div>
+                    {d.status === 'done' ? <div className="text-xs mt-1">{mine ? (mine.attended ? <Badge tone="green">You attended</Badge> : <Badge tone="red">You were absent</Badge>) : <Badge>Done</Badge>}</div>
+                      : <>{d.notes && <div className="text-xs text-slate-600 mt-1">{d.notes}</div>}{d.meeting_link && <a href={d.meeting_link} target="_blank" className="text-brand-700 underline text-xs">Join the discussion</a>}</>}
+                  </div>
+                })}
+              </div>
             </div>
           )}
         </Card>
