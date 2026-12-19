@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { NavLink, Outlet, useNavigate } from 'react-router-dom'
+import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import {
   LayoutDashboard, CalendarDays, ClipboardList, AlertTriangle, Users, BarChart3, ShieldCheck, BookOpen,
   Bell, LogOut, Menu, FileText, Inbox, Settings, Star, Clock, History, LifeBuoy, KeyRound, UserCog, Scale, Paperclip,
@@ -8,7 +8,8 @@ import {
 import { useAuth } from '../lib/auth'
 import { supabase } from '../lib/supabase'
 
-type Item = { to: string; label: string; icon: any }
+type Tab = { to: string; label: string }
+type Item = { to: string; label: string; icon: any; group?: Tab[] }
 const NAV: Record<string, Item[]> = {
   assistant: [
     { to: '/', label: 'Today', icon: LayoutDashboard },
@@ -38,18 +39,15 @@ const NAV: Record<string, Item[]> = {
     { to: '/team-schedule', label: 'Team Schedule', icon: CalendarDays },
     { to: '/supervisors', label: 'Supervision', icon: ShieldCheck },
     { to: '/analytics', label: 'Productivity', icon: BarChart3 },
-    { to: '/incidents', label: 'Incidents', icon: AlertTriangle },
-    { to: '/help-requests', label: 'Assistants Requests', icon: LifeBuoy },
-    { to: '/requests', label: 'Schedule & Corrections', icon: Inbox },
+    { to: '/incidents', label: 'Incidents & Requests', icon: Inbox, group: [
+      { to: '/incidents', label: 'Incidents' }, { to: '/requests', label: 'Schedule & Corrections' }, { to: '/help-requests', label: 'Assistants Requests' }] },
     { to: '/lessons', label: 'Lessons & Discussions', icon: BookOpen },
     { to: '/attachments', label: "Student's attachments", icon: Paperclip },
-    { to: '/evaluations', label: 'Monthly Evaluations', icon: Star },
-    { to: '/ednuva', label: 'Ednuva Compare', icon: Scale },
-    { to: '/monthly-report', label: 'Monthly Report', icon: FileText },
+    { to: '/monthly-report', label: 'Team Evaluation', icon: Star, group: [
+      { to: '/monthly-report', label: 'Monthly Report' }, { to: '/evaluations', label: 'Monthly Evaluations' }, { to: '/ednuva', label: 'Ednuva Compare' }] },
     { to: '/team', label: 'Team', icon: Users },
     { to: '/accounts', label: 'Assistants Accounts', icon: KeyRound },
-    { to: '/audit', label: 'Audit Log', icon: History },
-    { to: '/settings', label: 'Settings', icon: Settings },
+    { to: '/settings', label: 'Settings', icon: Settings, group: [{ to: '/settings', label: 'Settings' }, { to: '/audit', label: 'Audit Log' }] },
     { to: '/account', label: 'My Account', icon: UserCog },
   ],
 }
@@ -57,6 +55,7 @@ const NAV: Record<string, Item[]> = {
 export default function Layout() {
   const { profile } = useAuth()
   const nav = useNavigate()
+  const loc = useLocation()
   const [open, setOpen] = useState(false)
   const [unread, setUnread] = useState(0)
 
@@ -75,6 +74,9 @@ export default function Layout() {
   const newVersion = useNewVersion()
   if (!profile) return null
   const items = NAV[profile.role]
+  // Grouped pages (manager): one menu item, and tabs on top of the page.
+  const inGroup = (i: Item) => !!i.group?.some((t) => loc.pathname === t.to)
+  const group = items.find(inGroup)?.group
 
   return (
     <div className="min-h-screen lg:flex">
@@ -89,7 +91,7 @@ export default function Layout() {
         <nav className="flex-1 min-h-0 p-3 space-y-0.5 overflow-y-auto">
           {items.map((i) => (
             <NavLink key={i.to} to={i.to} end={i.to === '/'} onClick={() => setOpen(false)}
-              className={({ isActive }) => `flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium ${isActive ? 'bg-brand-50 text-brand-700' : 'text-slate-600 hover:bg-slate-50'}`}>
+              className={({ isActive }) => `flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium ${isActive || inGroup(i) ? 'bg-brand-50 text-brand-700' : 'text-slate-600 hover:bg-slate-50'}`}>
               <i.icon size={18} /> {i.label}
             </NavLink>
           ))}
@@ -121,7 +123,12 @@ export default function Layout() {
             {unread > 0 && <span className="absolute -top-1.5 -right-2 bg-rose-600 text-white text-[10px] font-bold rounded-full px-1.5">{unread}</span>}
           </NavLink>
         </header>
-        <main className="p-4 lg:p-8 max-w-7xl"><Outlet /></main>
+        <main className="p-4 lg:p-8 max-w-7xl">
+          {group && <div className="print:hidden mb-5 flex flex-wrap gap-1 rounded-xl bg-slate-100 p-1 w-fit max-w-full">
+            {group.map((t) => <NavLink key={t.to} to={t.to} className={({ isActive }) => `rounded-lg px-4 py-1.5 text-sm font-semibold transition ${isActive ? 'bg-white shadow text-brand-700' : 'text-slate-500 hover:text-slate-800'}`}>{t.label}</NavLink>)}
+          </div>}
+          <Outlet />
+        </main>
         {profile.role !== 'manager' && (
           <NavLink to="/help" className="print:hidden fixed bottom-5 right-5 z-30 flex items-center gap-2 rounded-full bg-brand-600 px-4 py-3 text-sm font-semibold text-white shadow-lg hover:bg-brand-700">
             <LifeBuoy size={18} /> Manager help
