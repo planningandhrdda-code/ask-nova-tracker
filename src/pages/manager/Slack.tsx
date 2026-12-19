@@ -71,9 +71,11 @@ const NUMS: [string, string, string][] = [
   ['before_minutes', 'Remind before the shift (minutes)', 'Private message this many minutes before each person\u2019s shift starts.'],
   ['late_minutes', 'Late after (minutes)', 'If they haven\u2019t checked in this long after the start.'],
   ['idle_minutes', 'Nothing logged for (minutes)', 'Assistants: Resolved count unchanged. Supervisors: no chat review or update.'],
+  ['report_after_minutes', 'Missing report: first message after shift end (minutes)', 'Assistants: daily report. Supervisors: final shift report. Only people who checked in.'],
+  ['report_every_minutes', 'Missing report: repeat every (minutes)', 'Keeps reminding until the report is submitted (stops after 24 hours).'],
 ]
 const TOGGLES: [string, string][] = [
-  ['dm_before', 'Before-shift reminder'], ['dm_late', 'Late check-in message'], ['dm_idle', '"Nothing logged" message'], ['supervisors_too', 'Send the same to supervisors'],
+  ['dm_before', 'Before-shift reminder'], ['dm_late', 'Late check-in message'], ['dm_idle', '"Nothing logged" message'], ['dm_report', 'Missing report message (after the shift)'], ['supervisors_too', 'Send the same to supervisors'],
 ]
 
 function Options() {
