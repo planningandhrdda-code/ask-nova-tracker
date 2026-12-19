@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Plus } from 'lucide-react'
+import { Pencil, Plus } from 'lucide-react'
 import { supabase } from '../../lib/supabase'
 import { useAuth } from '../../lib/auth'
 import { byId, useLoad, useTeam } from '../../lib/hooks'
@@ -13,6 +13,7 @@ export default function Lessons() {
   const team = useTeam()
   const people = byId(team.data)
   const [adding, setAdding] = useState(false)
+  const [editLesson, setEditLesson] = useState<any>(null)
   const [logFor, setLogFor] = useState<any>(null)
   const [editing, setEditing] = useState<any>(null)
   const [msg, setMsg] = useState<string | null>(null)
@@ -46,7 +47,7 @@ export default function Lessons() {
           const sessions = data.sessions.filter((s: any) => s.lesson_id === l.id && (isManager || s.supervisor_id === me.id))
           return (
             <Card key={l.id} title={<span>{l.title} <span className="text-slate-400 font-normal text-sm">· {fmtDate(l.released_on)}</span></span>}
-              actions={!isManager && <button className="btn-primary !py-1" onClick={() => setLogFor(l)}>Log discussion session</button>}>
+              actions={isManager ? <button className="btn-secondary !py-1" onClick={() => setEditLesson(l)}><Pencil size={14} /> Edit</button> : <button className="btn-primary !py-1" onClick={() => setLogFor(l)}>Log discussion session</button>}>
               <div className="grid lg:grid-cols-2 gap-6 text-sm">
                 <div>
                   <div className="label">Watched</div>
@@ -72,6 +73,7 @@ export default function Lessons() {
         })}
       </div>
       <AddLesson open={adding} onClose={() => setAdding(false)} onDone={() => { setAdding(false); setMsg('Lesson added.'); reload() }} />
+      {editLesson && <AddLesson key={editLesson.id} open lesson={editLesson} onClose={() => setEditLesson(null)} onDone={() => { setEditLesson(null); setMsg('Lesson updated.'); reload() }} />}
       <LogSession lesson={logFor} group={myGroup} lessons={data.lessons} onClose={() => setLogFor(null)} onDone={() => { setLogFor(null); setMsg('Session saved.'); reload() }} />
       {editing && <LogSession lesson={editing} session={editing}
         group={(team.data ?? []).filter((a) => editing.discussion_attendance.some((x: any) => x.assistant_id === a.id))}
@@ -80,16 +82,19 @@ export default function Lessons() {
   )
 }
 
-function AddLesson({ open, onClose, onDone }: any) {
-  const [v, setV] = useState({ title: '', link: '', released_on: todayCairo() })
+function AddLesson({ open, lesson, onClose, onDone }: any) {
+  const [v, setV] = useState(lesson ? { title: lesson.title ?? '', link: lesson.link ?? '', released_on: lesson.released_on } : { title: '', link: '', released_on: todayCairo() })
   const [err, setErr] = useState<string | null>(null)
   return (
-    <Modal open={open} onClose={onClose} title="Add weekly lesson">
-      <form className="space-y-3" onSubmit={async (e) => { e.preventDefault(); const { error } = await supabase.from('lessons').insert(v); if (error) setErr(error.message); else onDone() }}>
+    <Modal open={open} onClose={onClose} title={lesson ? 'Edit lesson' : 'Add weekly lesson'}>
+      <form className="space-y-3" onSubmit={async (e) => {
+        e.preventDefault()
+        const { error } = lesson ? await supabase.from('lessons').update(v).eq('id', lesson.id) : await supabase.from('lessons').insert(v)
+        if (error) setErr(error.message); else onDone() }}>
         <Field label="Title"><input className="input" required value={v.title} onChange={(e) => setV({ ...v, title: e.target.value })} /></Field>
         <Field label="Link"><input className="input" value={v.link} onChange={(e) => setV({ ...v, link: e.target.value })} /></Field>
         <Field label="Released on"><input className="input" type="date" value={v.released_on} onChange={(e) => setV({ ...v, released_on: e.target.value })} /></Field>
-        <ErrorBox error={err} /><button className="btn-primary">Add</button>
+        <ErrorBox error={err} /><button className="btn-primary">{lesson ? 'Save changes' : 'Add'}</button>
       </form>
     </Modal>
   )
