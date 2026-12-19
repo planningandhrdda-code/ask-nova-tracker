@@ -48,7 +48,7 @@ const NAV: Record<string, Item[]> = {
       { to: '/monthly-report', label: 'Monthly Report' }, { to: '/evaluations', label: 'Monthly Evaluations' }, { to: '/ednuva', label: 'Ednuva Compare' }] },
     { to: '/team', label: 'Team', icon: Users },
     { to: '/accounts', label: 'Assistants Accounts', icon: KeyRound },
-    { to: '/settings', label: 'Settings', icon: Settings, group: [{ to: '/settings', label: 'Settings' }, { to: '/audit', label: 'Audit Log' }] },
+    { to: '/settings', label: 'Settings', icon: Settings, group: [{ to: '/settings', label: 'Settings' }, { to: '/slack', label: 'Slack' }, { to: '/audit', label: 'Audit Log' }] },
     { to: '/account', label: 'My Account', icon: UserCog },
   ],
 }

@@ -25,6 +25,7 @@ import Requests from './pages/manager/Requests'
 import MonthlyReport from './pages/manager/MonthlyReport'
 import Audit from './pages/manager/Audit'
 import Settings from './pages/manager/Settings'
+import Slack from './pages/manager/Slack'
 import Account from './pages/shared/Account'
 import Help from './pages/shared/Help'
 import Accounts from './pages/manager/Accounts'
@@ -103,6 +104,7 @@ function RoleRoutes() {
           <Route path="ednuva" element={<EdnuvaCompare />} />
           <Route path="audit" element={<Audit />} />
           <Route path="settings" element={<Settings />} />
+          <Route path="slack" element={<Slack />} />
           <Route path="accounts" element={<Accounts />} />
           <Route path="help-requests" element={<HelpRequests />} />
         </>}
