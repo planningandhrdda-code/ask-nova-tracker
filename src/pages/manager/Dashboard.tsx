@@ -32,6 +32,11 @@ export default function ManagerDashboard() {
   const onShiftIds = Array.from(new Set([...data.sched.filter((s: any) => s.shift === cur.shift).map((s: any) => s.user_id), ...data.att.filter((a: any) => a.shift === cur.shift).map((a: any) => a.user_id)]))
     .filter((id) => people[id]?.role === 'assistant')
   const workingNow = data.att.filter((a: any) => a.shift === cur.shift && !a.check_out_at && people[a.user_id]?.role === 'assistant')
+  // After 1 AM on a night shift, people who leave at 1 AM are no longer expected (unless still checked in).
+  const cairoHour = Number(new Intl.DateTimeFormat('en-GB', { timeZone: 'Africa/Cairo', hour: '2-digit', hourCycle: 'h23' }).format(new Date()))
+  const afterOne = cur.shift === 'night' && cairoHour >= 1 && cairoHour < 12
+  const expectedNow = onShiftIds.filter((id) => !afterOne || workingNow.some((a: any) => a.user_id === id)
+    || !data.sched.some((s: any) => s.user_id === id && s.shift === 'night' && s.end_time?.startsWith('01')))
   const interval = data.settings?.update_interval_minutes ?? 60
   const grace = data.settings?.update_grace_minutes ?? 15
   const supNow = data.sups.filter((s: any) => s.shift === cur.shift)
@@ -53,7 +58,7 @@ export default function ManagerDashboard() {
       <PendingBanner />
       <div className="grid grid-cols-2 md:grid-cols-4 xl:grid-cols-6 gap-3 mb-6">
         <Stat label="Assistants" value={assistants.length} hint={`${assistants.filter((a) => a.category === 'online').length} online · ${assistants.filter((a) => a.category === 'on_ground').length} on-ground`} />
-        <Stat label="Working now" value={workingNow.length} hint={`of ${onShiftIds.length} expected`} tone={workingNow.length < onShiftIds.length && live ? 'warn' : 'default'} />
+        <Stat label="Working now" value={workingNow.length} hint={`of ${expectedNow.length} expected${afterOne ? ' (1–3 AM)' : ''}`} tone={workingNow.length < expectedNow.length && live ? 'warn' : 'default'} />
         <Stat label="Assistants morning / night" value={`${morningIds.size} / ${nightIds.size}`} hint={`+ supervisors ${supMorning} / ${supNight}`} />
         <Stat label="Supervisors active" value={supNow.filter((s: any) => !s.final_submitted_at).length} hint={`of ${supervisors.length}`} />
         <Stat label="Resolved today" value={dayTotal()} hint={`Morning ${dayTotal('morning')} · Night ${dayTotal('night')} · ${data.reps.length} reports`} tone="good" />
