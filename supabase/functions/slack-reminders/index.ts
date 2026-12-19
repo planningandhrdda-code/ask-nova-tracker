@@ -93,6 +93,8 @@ async function once(db: SupabaseClient, key: string, user_id: string | null, kin
   const { data } = await db.from('slack_sent').insert({ key, user_id, kind }).select('key').maybeSingle()
   if (!data) return false // already sent
   try { await send() } catch (e) {
+    // the channel picture is retried on the next tick (e.g. bot not invited yet); DMs are logged as failed
+    if (kind === 'channel') { await db.from('slack_sent').delete().eq('key', key); return false }
     await db.from('slack_sent').update({ ok: false, error: String((e as Error).message ?? e).slice(0, 300) }).eq('key', key)
     return false
   }
