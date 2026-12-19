@@ -36,8 +36,10 @@ export default function ManagerDashboard() {
   const grace = data.settings?.update_grace_minutes ?? 15
   const supNow = data.sups.filter((s: any) => s.shift === cur.shift)
   const unresolved = data.inc.filter((i: any) => !['resolved', 'rejected'].includes(i.status))
-  const morningIds = new Set(data.sched.filter((s: any) => s.shift === 'morning').map((s: any) => s.user_id))
-  const nightIds = new Set(data.sched.filter((s: any) => s.shift === 'night').map((s: any) => s.user_id))
+  // Assistants only (supervisors are counted separately): on the schedule or checked in for that shift.
+  const shiftPeople = (sh: string, role: string) => new Set([...data.sched.filter((s: any) => s.shift === sh).map((s: any) => s.user_id), ...data.att.filter((a: any) => a.shift === sh).map((a: any) => a.user_id)].filter((id) => people[id]?.role === role))
+  const morningIds = shiftPeople('morning', 'assistant'), nightIds = shiftPeople('night', 'assistant')
+  const supMorning = shiftPeople('morning', 'supervisor').size, supNight = shiftPeople('night', 'supervisor').size
   // Resolved on this work day (night after midnight still belongs to the day it started): submitted report, else the live count so far.
   const dayCounts: Record<string, number> = {}
   for (const l of data.live) dayCounts[`${l.assistant_id}|${l.shift}`] = l.chats_resolved ?? 0
@@ -52,7 +54,7 @@ export default function ManagerDashboard() {
       <div className="grid grid-cols-2 md:grid-cols-4 xl:grid-cols-6 gap-3 mb-6">
         <Stat label="Assistants" value={assistants.length} hint={`${assistants.filter((a) => a.category === 'online').length} online · ${assistants.filter((a) => a.category === 'on_ground').length} on-ground`} />
         <Stat label="Working now" value={workingNow.length} hint={`of ${onShiftIds.length} expected`} tone={workingNow.length < onShiftIds.length && live ? 'warn' : 'default'} />
-        <Stat label="Morning / Night today" value={`${morningIds.size} / ${nightIds.size}`} />
+        <Stat label="Assistants morning / night" value={`${morningIds.size} / ${nightIds.size}`} hint={`+ supervisors ${supMorning} / ${supNight}`} />
         <Stat label="Supervisors active" value={supNow.filter((s: any) => !s.final_submitted_at).length} hint={`of ${supervisors.length}`} />
         <Stat label="Resolved today" value={dayTotal()} hint={`Morning ${dayTotal('morning')} · Night ${dayTotal('night')} · ${data.reps.length} reports`} tone="good" />
         <Stat label="Open incidents" value={unresolved.length} hint={`${data.inc.length} total`} tone={unresolved.some((i: any) => i.severity === 'critical') ? 'bad' : 'default'} />
