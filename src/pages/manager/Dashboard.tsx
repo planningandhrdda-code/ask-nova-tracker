@@ -5,7 +5,7 @@ import { usePending } from '../../lib/pending'
 import { supabase } from '../../lib/supabase'
 import { byId, useLoad, useTeam } from '../../lib/hooks'
 import { Badge, Card, Empty, Loading, Modal, PageHeader, Stat, avg, categoryLabel, shiftBadge } from '../../lib/ui'
-import { currentShift, fmtDate, fmtTime, minutesSince, monthStart, nightEndLabel, shiftLive, todayCairo } from '../../lib/time'
+import { currentShift, fmtDate, fmtTime, minutesSince, monthStart, nightEndLabel, shiftLive } from '../../lib/time'
 
 export default function ManagerDashboard() {
   const team = useTeam()
@@ -14,18 +14,16 @@ export default function ManagerDashboard() {
   const live = shiftLive()
   const [details, setDetails] = useState<string | null>(null)
   const { data, loading } = useLoad(async () => {
-    const today = todayCairo()
-    const [sched, att, reps, sups, inc, settings, todayReps, liveCounts] = await Promise.all([
+    const [sched, att, reps, sups, inc, settings, liveCounts] = await Promise.all([
       supabase.from('schedule_entries').select('*').eq('work_date', cur.work_date).neq('shift', 'off'),
       supabase.from('attendance').select('*').eq('work_date', cur.work_date),
       supabase.from('assistant_daily_reports').select('*').eq('work_date', cur.work_date),
       supabase.from('supervisor_shifts').select('*, supervisor_updates(created_at), supervision_records(assistant_id, created_at, chat_reviews(id))').eq('work_date', cur.work_date),
       supabase.from('incidents').select('id, status, severity, type, title, created_at').order('created_at', { ascending: false }).limit(300),
       supabase.from('app_settings').select('*').single(),
-      supabase.from('assistant_daily_reports').select('chats_resolved').eq('work_date', today),
       supabase.from('live_counts').select('*').eq('work_date', cur.work_date),
     ])
-    return { sched: sched.data ?? [], att: att.data ?? [], reps: reps.data ?? [], sups: sups.data ?? [], inc: inc.data ?? [], settings: settings.data, todayReps: todayReps.data ?? [], live: liveCounts.data ?? [] }
+    return { sched: sched.data ?? [], att: att.data ?? [], reps: reps.data ?? [], sups: sups.data ?? [], inc: inc.data ?? [], settings: settings.data, live: liveCounts.data ?? [] }
   })
   if (loading || team.loading || !data) return <Loading />
 
@@ -40,6 +38,11 @@ export default function ManagerDashboard() {
   const unresolved = data.inc.filter((i: any) => !['resolved', 'rejected'].includes(i.status))
   const morningIds = new Set(data.sched.filter((s: any) => s.shift === 'morning').map((s: any) => s.user_id))
   const nightIds = new Set(data.sched.filter((s: any) => s.shift === 'night').map((s: any) => s.user_id))
+  // Resolved on this work day (night after midnight still belongs to the day it started): submitted report, else the live count so far.
+  const dayCounts: Record<string, number> = {}
+  for (const l of data.live) dayCounts[`${l.assistant_id}|${l.shift}`] = l.chats_resolved ?? 0
+  for (const r of data.reps) dayCounts[`${r.assistant_id}|${r.shift}`] = r.chats_resolved ?? 0
+  const dayTotal = (sh?: string) => Object.entries(dayCounts).filter(([k]) => !sh || k.endsWith('|' + sh)).reduce((t, [, n]) => t + n, 0)
   const noReport = (live ? [] : onShiftIds).filter((id) => !data.reps.some((r: any) => r.assistant_id === id && r.shift === cur.shift))
 
   return (
@@ -51,7 +54,7 @@ export default function ManagerDashboard() {
         <Stat label="Working now" value={workingNow.length} hint={`of ${onShiftIds.length} expected`} tone={workingNow.length < onShiftIds.length && live ? 'warn' : 'default'} />
         <Stat label="Morning / Night today" value={`${morningIds.size} / ${nightIds.size}`} />
         <Stat label="Supervisors active" value={supNow.filter((s: any) => !s.final_submitted_at).length} hint={`of ${supervisors.length}`} />
-        <Stat label="Resolved today" value={data.todayReps.reduce((s: number, r: any) => s + r.chats_resolved, 0)} hint={`${data.todayReps.length} reports`} tone="good" />
+        <Stat label="Resolved today" value={dayTotal()} hint={`Morning ${dayTotal('morning')} · Night ${dayTotal('night')} · ${data.reps.length} reports`} tone="good" />
         <Stat label="Open incidents" value={unresolved.length} hint={`${data.inc.length} total`} tone={unresolved.some((i: any) => i.severity === 'critical') ? 'bad' : 'default'} />
       </div>
 
