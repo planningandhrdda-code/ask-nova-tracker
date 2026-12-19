@@ -1,6 +1,7 @@
 // Slack shift reminders ("Ask Nova Bot").
 //  - action 'tick' (pg_cron every 5 min, header x-cron-key): daily channel picture + personal DMs
-//    (before shift, late check-in, idle: no resolved-count change / no supervisor review or update).
+//    (before shift, late check-in, idle: no resolved-count change / no supervisor review or update,
+//    report: shift ended but daily / final report not submitted, repeated until it is).
 //  - manager actions (signed-in manager): status, slack_users, auto_link, test_dm, post_today, preview.
 // Bot token lives in slack_secret (service role only). Options in slack_config. Sent log in slack_sent.
 import { createClient, SupabaseClient } from 'npm:@supabase/supabase-js@2'
@@ -198,10 +199,39 @@ async function tick(db: SupabaseClient, token: string, cfg: any, settings: any) 
     const start = at(e.work_date, startHm)
     const end = at(e.shift === 'night' && endHm.slice(0, 5) < '12:00' ? addDays(e.work_date, 1) : e.work_date, endHm)
     const mins = (now.getTime() - start.getTime()) / 60000
-    if (now > end || mins < -(cfg.before_minutes + 10)) continue
     const id = `${e.user_id}:${e.work_date}:${e.shift}`
     const shiftName = e.shift === 'night' ? 'night' : 'morning'
     const dm = (kind: string, key: string, text: string) => once(db, key, e.user_id, kind, async () => { await slack(token, 'chat.postMessage', { channel: e.p.slack_user_id, text }) }).then((ok) => { if (ok) out.push(kind + ' ' + e.p.full_name) })
+
+    // d) after the shift: report not submitted -> DM after report_after_minutes, then every report_every_minutes
+    if (now > end) {
+      const after = (now.getTime() - end.getTime()) / 60000 - (cfg.report_after_minutes ?? 15)
+      if (cfg.dm_report && after >= 0 && after < (cfg.report_max_hours ?? 24) * 60) {
+        let worked = false, done = false
+        if (isSup) {
+          const { data: s } = await db.from('supervisor_shifts').select('check_in_at, final_submitted_at').eq('supervisor_id', e.user_id).eq('work_date', e.work_date).eq('shift', e.shift).maybeSingle()
+          worked = !!s?.check_in_at; done = !!s?.final_submitted_at
+        } else {
+          const [{ data: a }, { data: rep }] = await Promise.all([
+            db.from('attendance').select('check_in_at').eq('user_id', e.user_id).eq('work_date', e.work_date).eq('shift', e.shift).maybeSingle(),
+            db.from('assistant_daily_reports').select('id').eq('assistant_id', e.user_id).eq('work_date', e.work_date).eq('shift', e.shift).maybeSingle(),
+          ])
+          worked = !!a?.check_in_at; done = !!rep
+        }
+        if (worked && !done) {
+          const n = Math.floor(after / Math.max(15, cfg.report_every_minutes ?? 60))
+          const what = isSup ? 'final shift report' : 'daily report'
+          const text = (n === 0
+            ? `:memo: ${first(e.p.full_name)}, your ${shiftName} shift ended at *${fmt12(endHm)}* and your *${what}* isn't submitted yet.`
+            : `:memo: Reminder ${n + 1}: ${first(e.p.full_name)}, your *${what}* for the ${shiftName} shift of ${dayLabel(e.work_date)} is still missing.`) +
+            `\nPlease open the app and submit it now: ${APP_URL}` + (isSup ? '' : '\n(Then check out.)') +
+            `\nI'll keep reminding you every ${(cfg.report_every_minutes ?? 60) === 60 ? 'hour' : `${cfg.report_every_minutes} minutes`} until it's submitted.`
+          await dm('report', `report:${id}:${n}`, text)
+        }
+      }
+      continue
+    }
+    if (mins < -(cfg.before_minutes + 10)) continue
 
     // a) before the shift
     if (cfg.dm_before && mins < 0 && mins >= -cfg.before_minutes) {
