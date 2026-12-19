@@ -286,6 +286,8 @@ function ReviewModal({ open, initial, shiftId, assistants, people, onClose, onDo
         e.preventDefault(); setErr(null)
         if (chats.some((c) => !c.chat_ref.trim())) return setErr('Every reviewed chat needs the Student ID.')
         if (chats.some((c) => c.is_academic == null)) return setErr('Choose Yes or No for "Academic question?" on every chat.')
+        const missing = chats.findIndex((c) => c.is_academic && (c.accuracy == null || c.clarity == null || c.tone == null))
+        if (missing >= 0) return setErr(`Chat ${missing + 1} is an academic question: rate Scientific accuracy, Clarity and Tone.`)
         const { data: rec, error } = await supabase.from('supervision_records').insert({ supervisor_shift_id: shiftId, assistant_id: assistant, notes: notes || null, issues: issues || null }).select().single()
         if (error) return setErr(error.message)
         const { error: e2 } = await supabase.from('chat_reviews').insert(chats.map((c) => ({ ...c, record_id: rec.id, comment: c.comment || null })))
@@ -307,10 +309,11 @@ function ReviewModal({ open, initial, shiftId, assistants, people, onClose, onDo
                   className={`rounded-lg border px-4 py-1.5 text-sm font-medium ${c.is_academic === v ? (v ? 'bg-emerald-600 border-emerald-600 text-white' : 'bg-slate-700 border-slate-700 text-white') : 'border-slate-300 text-slate-600 hover:bg-slate-50'}`}>{v ? 'Yes' : 'No'}</button>
               ))}
             </div>
+            {c.is_academic != null && <div className={`text-xs ${c.is_academic ? 'text-emerald-700' : 'text-slate-500'}`}>{c.is_academic ? 'Academic question: ratings are required.' : 'Not academic: ratings are optional.'}</div>}
             <div className="flex flex-wrap gap-4">
-              <Rating label="Scientific accuracy" value={c.accuracy} onChange={(v) => upd(i, 'accuracy', v)} />
-              <Rating label="Clarity" value={c.clarity} onChange={(v) => upd(i, 'clarity', v)} />
-              <Rating label="Tone" value={c.tone} onChange={(v) => upd(i, 'tone', v)} />
+              <Rating label={`Scientific accuracy${c.is_academic ? ' *' : ''}`} value={c.accuracy} onChange={(v) => upd(i, 'accuracy', v)} />
+              <Rating label={`Clarity${c.is_academic ? ' *' : ''}`} value={c.clarity} onChange={(v) => upd(i, 'clarity', v)} />
+              <Rating label={`Tone${c.is_academic ? ' *' : ''}`} value={c.tone} onChange={(v) => upd(i, 'tone', v)} />
             </div>
             <input className="input" placeholder="Comment on this chat (optional)" value={c.comment} onChange={(e) => upd(i, 'comment', e.target.value)} />
           </div>
