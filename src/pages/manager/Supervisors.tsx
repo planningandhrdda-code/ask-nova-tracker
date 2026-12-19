@@ -83,7 +83,7 @@ export default function Supervisors() {
       onShift: onShift.size, covered: [...covered].filter((id) => onShift.has(id)).length, expected, updates: s.supervisor_updates.length,
       missed: Math.max(0, expected - s.supervisor_updates.length), chats, lateMin: Math.round((new Date(s.check_in_at).getTime() - win.start.getTime()) / 60000),
       batch: s.supervision_records.length >= 3 && lateEntries / s.supervision_records.length > 0.7,
-      ack: pct(s.supervision_records.filter((r: any) => r.acknowledged_at).length, s.supervision_records.length), inconsistent, mismatchIds, resolvedTotal,
+      ack: pct(s.supervision_records.filter((r: any) => r.acknowledged_at).length, s.supervision_records.length), inconsistent, mismatchIds, resolvedTotal, hours: passedMin / 60,
     }
   }
 
@@ -100,7 +100,7 @@ export default function Supervisors() {
       coverage: pct(st.reduce((n, x) => n + x.covered, 0), st.reduce((n, x) => n + x.onShift, 0)),
       onShiftTotal: st.reduce((n, x) => n + x.onShift, 0),
       running: shifts.filter((s: any) => !s.final_submitted_at && data.live.some((l: any) => l.id === s.id)).length,
-      chats: st.reduce((n, x) => n + x.chats, 0), resolvedTotal: st.reduce((n, x) => n + x.resolvedTotal, 0), avgLate: avg(st.map((x) => Math.max(0, x.lateMin))),
+      chats: st.reduce((n, x) => n + x.chats, 0), hours: st.reduce((n, x) => n + x.hours, 0), resolvedTotal: st.reduce((n, x) => n + x.resolvedTotal, 0), avgLate: avg(st.map((x) => Math.max(0, x.lateMin))),
       ack: avg(st.map((x) => x.ack)), batch: st.filter((x) => x.batch).length, inconsistent: st.reduce((n, x) => n + x.inconsistent, 0),
       mismatchNames: shifts.flatMap((sh: any, i: number) => st[i].mismatchIds.map((id) => `${people[id]?.full_name ?? '?'} (${fmtDate(sh.work_date)})`)),
       spots: spots.length, spotsOnTime: onTime,
@@ -109,12 +109,14 @@ export default function Supervisors() {
   })
 
   // Ranking score out of 100 (only things the supervisor controls).
-  const maxChatsPerShift = Math.max(1, ...summary.map((x) => (x.shifts ? x.chats / x.shifts : 0)))
+  // Reviews are compared per hour worked, so a supervisor who covered only part of a shift isn't penalised.
+  const perHour = (x: { chats: number; hours: number }) => x.chats / Math.max(0.5, x.hours)
+  const maxPerHour = Math.max(0.01, ...summary.filter((x) => x.shifts).map(perHour))
   const ranked = summary.filter((x) => x.shifts > 0).map((x) => {
     const parts = {
       coverage: (x.onShiftTotal ? x.coverage / 100 : 1) * 20,
       updates: (x.updates + x.missed ? x.updates / (x.updates + x.missed) : 1) * 20,
-      reviews: ((x.chats / x.shifts) / maxChatsPerShift) * 15,
+      reviews: Math.min(1, perHour(x) / maxPerHour) * 15,
       spots: (x.spots ? x.spotsOnTime / x.spots : 1) * 15,
       final: (x.shifts - x.running ? x.final / (x.shifts - x.running) : 1) * 10,   // a shift still running isn't counted
       punctual: Math.max(0, 1 - x.avgLate / 60) * 10,
@@ -242,10 +244,10 @@ export default function Supervisors() {
                 <td className="text-lg">{['🥇', '🥈', '🥉'][i] ?? i + 1}</td>
                 <td className="font-semibold whitespace-nowrap">{x.sup.full_name}</td>
                 <td><span className={`font-bold text-base ${x.score >= 80 ? 'text-emerald-600' : x.score >= 60 ? 'text-amber-600' : 'text-rose-600'}`}>{x.score}</span><span className="text-xs text-slate-400">/100</span></td>
-                {(['coverage', 'updates', 'reviews', 'spots', 'final', 'punctual', 'live'] as const).map((k) => <td key={k} className="text-slate-600">{Math.round(x.parts[k] * 10) / 10}</td>)}
+                {(['coverage', 'updates', 'reviews', 'spots', 'final', 'punctual', 'live'] as const).map((k) => <td key={k} className="text-slate-600">{Math.round(x.parts[k] * 10) / 10}{k === 'reviews' && <div className="text-[10px] text-slate-400 whitespace-nowrap">{perHour(x).toFixed(1)} / hour</div>}</td>)}
               </tr>
             ))}</tbody></table></div>
-          <p className="text-xs text-slate-400 mt-8">Score for {fmtDate(from)} – {fmtDate(to)}: coverage 20 + hourly updates sent 20 + chats reviewed per shift compared with the best supervisor 15 + spot checks answered on time 15 (full marks if none were sent) + final reports 10 + checking in on time 10 (loses points up to 1 hour late) + reviewing live, not in one batch at the end 10. Feedback acknowledged and count mismatches are left out because they depend on the assistants.</p>
+          <p className="text-xs text-slate-400 mt-8">Score for {fmtDate(from)} – {fmtDate(to)}: coverage 20 + hourly updates sent 20 + chats reviewed per hour worked compared with the best supervisor 15 (a part-shift counts only its own hours) + spot checks answered on time 15 (full marks if none were sent) + final reports 10 + checking in on time 10 (loses points up to 1 hour late) + reviewing live, not in one batch at the end 10. Feedback acknowledged and count mismatches are left out because they depend on the assistants.</p>
         </>)}
       </Card>
     </>
