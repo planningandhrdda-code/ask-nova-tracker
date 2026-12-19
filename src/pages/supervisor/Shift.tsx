@@ -175,7 +175,10 @@ export default function SupervisorShift() {
 }
 
 function CoverHours({ ss, shift, others, people, done, onSaved, onError }: any) {
-  const hours: string[] = COVER_HOURS[shift as 'morning' | 'night']
+  const base: string[] = COVER_HOURS[shift as 'morning' | 'night']
+  const extra = [ss.cover_from, ss.cover_to].filter(Boolean).map((t: string) => t.slice(0, 5)).filter((t: string) => !base.includes(t))
+  const ord = (t: string) => (shift === 'night' && Number(t.slice(0, 2)) < 12 ? 24 * 60 : 0) + Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5))
+  const hours: string[] = [...base, ...extra].sort((a, b) => ord(a) - ord(b))
   const [from, setFrom] = useState<string>((ss.cover_from ?? hours[0]).slice(0, 5))
   const [to, setTo] = useState<string>((ss.cover_to ?? hours[hours.length - 1]).slice(0, 5))
   const [busy, setBusy] = useState(false)
