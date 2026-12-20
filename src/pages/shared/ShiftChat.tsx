@@ -15,7 +15,7 @@ export default function ShiftChat() {
   const team = useTeam()
   const people = byId(team.data)
   const cur = currentShift()
-  const [room, setRoom] = useState({ work_date: cur.work_date, shift: cur.shift as string })
+  const room = { work_date: cur.work_date, shift: cur.shift as string }
   const [rooms, setRooms] = useState<string[] | null>(null)
   const [sup, setSup] = useState<string | null>(null)
   const [counts, setCounts] = useState<Record<string, number>>({})
@@ -43,11 +43,8 @@ export default function ShiftChat() {
   return (
     <>
       <PageHeader title={isMgr ? 'Shift chats' : 'Shift chat'}
-        subtitle={<>{shiftBadge(room.shift)} {fmtDate(room.work_date)} · {isMgr ? "Each supervisor's chat with the assistants they cover." : 'Starts fresh every shift. Announcements stay.'}</>}
-        actions={isMgr && <>
-          <input type="date" className="input !w-auto" value={room.work_date} onChange={(e) => setRoom({ ...room, work_date: e.target.value })} />
-          <select className="input !w-auto" value={room.shift} onChange={(e) => setRoom({ ...room, shift: e.target.value })}><option value="morning">Morning</option><option value="night">Night</option></select>
-        </>} />
+        subtitle={<>{shiftBadge(room.shift)} {fmtDate(room.work_date)} · {isMgr ? "Each supervisor's chat with the assistants they cover. " : ''}Cleared when the shift ends; only announcements stay.</>}
+      />
       {!rooms.length ? <div className="card p-6"><Empty>{isMgr ? 'No supervisor on this shift.' : me.role === 'supervisor' ? "You're not on this shift." : 'No supervisor is on your shift right now, or you are not on this shift.'}</Empty></div> : <>
         {rooms.length > 1 && <div className="mb-3 flex flex-wrap gap-1 rounded-xl bg-slate-100 p-1 w-fit max-w-full">
           {rooms.map((r) => <button key={r} onClick={() => setSup(r)} className={`rounded-lg px-4 py-1.5 text-sm font-semibold ${sup === r ? 'bg-white shadow text-brand-700' : 'text-slate-500'}`}>
