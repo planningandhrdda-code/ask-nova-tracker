@@ -94,10 +94,17 @@ export default function ManagerDashboard() {
                   <td>{a ? fmtTime(a.check_in_at) : <Badge tone="red">Not checked in</Badge>}</td>
                   <td>{a && !a.check_out_at ? <Badge tone="green">Working</Badge> : a ? <Badge>Checked out</Badge> : '—'}</td>
                   <td>{supd ? <Badge tone="green">Yes</Badge> : <Badge tone="amber">Not yet</Badge>}</td>
-                  <td>{rep ? <span className="font-semibold">{rep.chats_resolved}</span>
-                    : (() => { const lc = data.live.find((x: any) => x.assistant_id === id && x.shift === cur.shift)
-                      return lc ? <span title="Counting now, report not submitted yet"><span className="font-semibold">{lc.chats_resolved}</span> <span className="text-xs text-slate-400">so far</span></span>
-                        : a ? <span className="text-slate-400">0 so far</span> : <Badge tone={live ? 'gray' : 'red'}>Missing</Badge> })()}</td>
+                  <td>{(() => {
+                    // While the assistant is still working the number keeps changing (even after they pressed Submit), so it's "so far".
+                    // It becomes final once they check out or the shift ends.
+                    const lc = data.live.find((x: any) => x.assistant_id === id && x.shift === cur.shift)
+                    const n = rep?.chats_resolved ?? lc?.chats_resolved
+                    const working = live && a && !a.check_out_at
+                    if (n == null && !a) return <Badge tone={live ? 'gray' : 'red'}>Missing</Badge>
+                    return <span className="whitespace-nowrap"><span className="font-semibold">{n ?? 0}</span>{' '}
+                      {working ? <span className="text-xs text-slate-400">so far</span> : rep ? <span className="text-xs text-emerald-600">final</span> : <Badge tone="red">No report</Badge>}
+                      {rep && <span className="block text-[10px] text-emerald-600">✓ report sent</span>}</span>
+                  })()}</td>
                   <td><button className="text-xs text-brand-700 underline whitespace-nowrap" onClick={() => setDetails(id)}>See details</button></td>
                 </tr>
               })}</tbody></table></div>
