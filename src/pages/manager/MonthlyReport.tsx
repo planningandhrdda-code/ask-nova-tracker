@@ -1,21 +1,21 @@
 import { useState } from 'react'
 import { byId, useLoad, useTeam } from '../../lib/hooks'
 import { Loading, PageHeader } from '../../lib/ui'
-import { monthStart, todayCairo } from '../../lib/time'
+import { fmtDate, todayCairo, workMonthKey } from '../../lib/time'
 import { loadMonth, statsFor } from '../../lib/monthly'
 import { exportExcel } from '../../lib/export'
 
 export default function MonthlyReport() {
   const team = useTeam()
   const people = byId(team.data)
-  const [month, setMonth] = useState(monthStart(todayCairo()))
+  const [month, setMonth] = useState(workMonthKey(todayCairo()))
   const { data, loading } = useLoad(() => loadMonth(month), [month])
   if (loading || team.loading || !data) return <Loading />
   const sups = (team.data ?? []).filter((p) => p.role === 'supervisor' && p.active)
   const assistants = (team.data ?? []).filter((p) => p.role === 'assistant' && p.active)
   const all = assistants.map((a) => ({ a, s: statsFor(data, a.id) }))
   const top = [...all].sort((x, y) => y.s.responded - x.s.responded).slice(0, 10)
-  const label = new Date(data.from).toLocaleDateString('en-GB', { month: 'long', year: 'numeric' })
+  const label = new Date(data.month + 'T12:00:00Z').toLocaleDateString('en-GB', { month: 'long', year: 'numeric' })
   const rows = all.map(({ a, s }) => ({ Assistant: a.full_name, Supervisor: people[a.discussion_supervisor_id ?? '']?.full_name ?? '', "Students' rating": s.studentRating ?? '', 'Ednuva resolved': s.ednuva?.resolved ?? '', 'Resolved chats': s.resolved,
     'Shifts/week': s.shiftsPerWeek, 'Quality (1-5)': s.quality || '', Discussions: s.discussion, 'Lessons watched': s.lessonsWatched,
     'Student support': s.evaluation?.student_support ?? '', 'Overall performance': s.evaluation?.overall_performance ?? '', 'Supervisor responsiveness': s.evaluation?.supervisor_responsiveness ?? '',
@@ -34,6 +34,7 @@ export default function MonthlyReport() {
           <div className="text-sm tracking-widest text-brand-700 font-semibold">ASK NOVA · DAIF ACADEMY</div>
           <h1 className="text-4xl font-bold mt-2">Academic Team Report</h1>
           <div className="text-xl text-slate-500 mt-1">{label}</div>
+          <div className="text-sm text-slate-400 mt-1">{fmtDate(data.from)} – {fmtDate(data.to)}</div>
           <div className="grid grid-cols-3 md:grid-cols-5 print:grid-cols-5 gap-x-4 gap-y-6 mt-8 max-w-3xl mx-auto">
             <div><div className="text-3xl font-bold">{assistants.length}</div><div className="text-xs text-slate-500">Assistants</div></div>
             <div><div className="text-3xl font-bold">{sups.length}</div><div className="text-xs text-slate-500">Supervisors</div></div>

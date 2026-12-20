@@ -1,19 +1,20 @@
 import { supabase } from './supabase'
-import { addDays, monthEnd, monthStart } from './time'
+import { addDays, workMonthRange } from './time'
 import { avg, pct } from './ui'
 import { ednuvaFor } from './ednuva'
 
 export async function loadMonth(month: string) {
-  const from = monthStart(month), to = monthEnd(month)
+  // month = work-month key (YYYY-MM-01); data covers the 13th of that month to the 12th of the next.
+  const { from, to } = workMonthRange(month)
   const [reps, revs, evals, lessons, disc, ednuva] = await Promise.all([
     supabase.from('assistant_daily_reports').select('assistant_id, work_date, chats_resolved').gte('work_date', from).lte('work_date', to).limit(10000),
     supabase.from('chat_reviews').select('accuracy, clarity, tone, supervision_records(assistant_id)').gte('created_at', from).lt('created_at', addDays(to, 1)).limit(10000),
-    supabase.from('monthly_evaluations').select('*').eq('month', from),
+    supabase.from('monthly_evaluations').select('*').eq('month', month),
     supabase.from('lessons').select('id, lesson_views(user_id)').gte('released_on', from).lte('released_on', to),
     supabase.from('discussion_attendance').select('assistant_id, attended, participation, discussion_sessions!inner(held_at)').gte('discussion_sessions.held_at', from).lt('discussion_sessions.held_at', addDays(to, 1)),
     ednuvaFor(from, to),
   ])
-  return { from, to, reps: reps.data ?? [], revs: revs.data ?? [], evals: evals.data ?? [], lessons: lessons.data ?? [], disc: disc.data ?? [], ednuva }
+  return { month, from, to, reps: reps.data ?? [], revs: revs.data ?? [], evals: evals.data ?? [], lessons: lessons.data ?? [], disc: disc.data ?? [], ednuva }
 }
 
 export type MonthData = Awaited<ReturnType<typeof loadMonth>>

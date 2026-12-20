@@ -46,12 +46,15 @@ export function weekStart(date: string) {
 
 export const weekDates = (start: string) => Array.from({ length: 7 }, (_, i) => addDays(start, i))
 
-export function monthStart(date: string) { return date.slice(0, 8) + '01' }
-export function monthEnd(date: string) {
-  const d = new Date(monthStart(date) + 'T12:00:00Z')
-  d.setUTCMonth(d.getUTCMonth() + 1); d.setUTCDate(0)
-  return d.toISOString().slice(0, 10)
-}
+// Work month runs from the 13th to the 12th of the next month. It is named after the month it starts in
+// (key = YYYY-MM-01, e.g. "December 2026" = 13 Dec – 12 Jan).
+const shiftMonth = (key: string, n: number) => { const d = new Date(key.slice(0, 8) + '01T12:00:00Z'); d.setUTCMonth(d.getUTCMonth() + n); return d.toISOString().slice(0, 10) }
+export function workMonthKey(date: string) { return Number(date.slice(8, 10)) >= 13 ? date.slice(0, 8) + '01' : shiftMonth(date, -1) }
+export function workMonthRange(key: string) { return { from: key.slice(0, 8) + '13', to: shiftMonth(key, 1).slice(0, 8) + '12' } }
+/** First day (the 13th) of the work month that contains this date. */
+export function monthStart(date: string) { return workMonthRange(workMonthKey(date)).from }
+/** Last day (the 12th) of the work month that contains this date. */
+export function monthEnd(date: string) { return workMonthRange(workMonthKey(date)).to }
 
 export function fmtTime(ts?: string | null) {
   if (!ts) return '—'

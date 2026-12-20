@@ -3,7 +3,7 @@ import { supabase } from '../../lib/supabase'
 import { useAuth } from '../../lib/auth'
 import { byId, useLoad, useTeam } from '../../lib/hooks'
 import { Badge, Card, ErrorBox, Field, Loading, PageHeader, Success } from '../../lib/ui'
-import { monthStart, todayCairo } from '../../lib/time'
+import { fmtDate, todayCairo, workMonthKey } from '../../lib/time'
 import { loadMonth, statsFor } from '../../lib/monthly'
 
 const FIELDS: [string, string][] = [
@@ -16,7 +16,7 @@ export default function Evaluations() {
   const me = profile!
   const team = useTeam()
   const people = byId(team.data)
-  const [month, setMonth] = useState(monthStart(todayCairo()))
+  const [month, setMonth] = useState(workMonthKey(todayCairo()))
   const [group, setGroup] = useState(me.role === 'supervisor' ? me.id : '')
   const [msg, setMsg] = useState<string | null>(null)
   const { data, loading, reload } = useLoad(() => loadMonth(month), [month])
@@ -25,13 +25,13 @@ export default function Evaluations() {
   const done = assistants.filter((a) => data.evals.some((e: any) => e.assistant_id === a.id)).length
   return (
     <>
-      <PageHeader title="Monthly Evaluations" subtitle={`${done}/${assistants.length} evaluated. Numbers are filled automatically; write your notes and the students' rating.`}
+      <PageHeader title="Monthly Evaluations" subtitle={`${fmtDate(data.from)} – ${fmtDate(data.to)} · ${done}/${assistants.length} evaluated. Numbers are filled automatically; write your notes and the students' rating.`}
         actions={<>
           <input type="month" className="input !w-auto" value={month.slice(0, 7)} onChange={(e) => setMonth(e.target.value + '-01')} />
           <select className="input !w-auto" value={group} onChange={(e) => setGroup(e.target.value)}><option value="">All groups</option>{team.data?.filter((p) => p.role === 'supervisor').map((s) => <option key={s.id} value={s.id}>{s.full_name}'s group</option>)}</select>
         </>} />
       {msg && <Success>{msg}</Success>}
-      <div className="space-y-6">{assistants.map((a) => <EvalCard key={a.id + month} a={a} month={data.from} stats={statsFor(data, a.id)} supName={people[a.discussion_supervisor_id ?? '']?.full_name} onSaved={() => { setMsg(`Saved ${a.full_name}.`); reload() }} />)}</div>
+      <div className="space-y-6">{assistants.map((a) => <EvalCard key={a.id + month} a={a} month={data.month} stats={statsFor(data, a.id)} supName={people[a.discussion_supervisor_id ?? '']?.full_name} onSaved={() => { setMsg(`Saved ${a.full_name}.`); reload() }} />)}</div>
     </>
   )
 }
