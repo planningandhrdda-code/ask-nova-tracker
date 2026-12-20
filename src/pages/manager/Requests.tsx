@@ -39,8 +39,8 @@ export default function Requests() {
       <PageHeader title="Requests" subtitle="Schedule changes and report corrections waiting for you." />
       <Card title="Schedule change requests" className="mb-6">
         {!data.sched.length ? <Empty>None.</Empty> : (
-          <div className="overflow-x-auto -m-5"><table className="tbl"><thead><tr><th>Sent</th><th>Assistant</th><th>Day</th><th>From</th><th>To</th><th>Reason</th><th>Status</th></tr></thead>
-            <tbody>{data.sched.map((r: any) => <tr key={r.id}><td>{fmtDateTime(r.created_at)}</td><td className="font-medium">{people[r.user_id]?.full_name}</td><td>{fmtDate(r.work_date)}</td><td>{shiftBadge(r.from_shift)}</td><td>{shiftBadge(r.to_shift)}</td><td>{r.reason}</td>
+          <div className="overflow-x-auto -m-5"><table className="tbl"><thead><tr><th>Sent</th><th>Name</th><th>Day</th><th>From</th><th>To</th><th>Reason</th><th>Status</th></tr></thead>
+            <tbody>{data.sched.map((r: any) => <tr key={r.id}><td>{fmtDateTime(r.created_at)}</td><td className="font-medium">{people[r.user_id]?.full_name}{people[r.user_id]?.role === 'supervisor' && <> <Badge tone="purple">Supervisor</Badge></>}</td><td>{fmtDate(r.work_date)}</td><td>{shiftBadge(r.from_shift)}</td><td>{shiftBadge(r.to_shift)}</td><td>{r.reason}</td>
               <td>{r.status === 'pending' ? <div className="flex gap-1"><button className="btn-primary !py-1 !px-2" onClick={() => decideSchedule(r, true)}>Approve</button><button className="btn-secondary !py-1 !px-2" onClick={() => decideSchedule(r, false)}>Reject</button></div> : <Badge tone={tone(r.status)}>{r.status}</Badge>}</td></tr>)}</tbody></table></div>
         )}
       </Card>

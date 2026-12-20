@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { supabase } from '../../lib/supabase'
 import { useAuth } from '../../lib/auth'
 import { useLoad } from '../../lib/hooks'
@@ -149,7 +149,7 @@ export default function MySchedule() {
                         const { error } = await supabase.from('schedule_entries').delete().eq('id', x.id)
                         if (error) setErr(error.message); else { setMsg('Shift deleted.'); reload() }
                       }}>Delete</button>}</div>) : <span className="text-slate-300">—</span>}
-                    {entries[0] && <button className="text-xs text-brand-700 underline" onClick={() => setReq({ date: d, from: entries[0].shift })}>Request change</button>}
+                    {d >= todayCairo() && <button className="text-xs text-brand-700 underline" onClick={() => setReq({ date: d, from: entries[0]?.shift ?? 'off' })}>Request change</button>}
                   </div>
                 )}
               </div>
@@ -180,6 +180,7 @@ export default function MySchedule() {
 function ChangeRequest({ req, onClose, onDone, userId }: { req: { date: string; from: string } | null; onClose: () => void; onDone: () => void; userId: string }) {
   const [to, setTo] = useState('off')
   const [reason, setReason] = useState('')
+  useEffect(() => { if (req) { setTo(req.from === 'off' ? 'morning' : 'off'); setReason(''); setErr(null) } }, [req])
   const [err, setErr] = useState<string | null>(null)
   return (
     <Modal open={!!req} onClose={onClose} title={`Change request · ${req ? fmtDate(req.date) : ''}`}>
@@ -188,7 +189,8 @@ function ChangeRequest({ req, onClose, onDone, userId }: { req: { date: string; 
         const { error } = await supabase.from('schedule_change_requests').insert({ user_id: userId, work_date: req!.date, from_shift: req!.from, to_shift: to, reason })
         if (error) setErr(error.message); else onDone()
       }}>
-        <Field label="Change to"><select className="input" value={to} onChange={(e) => setTo(e.target.value)}><option value="off">Off</option><option value="morning">Morning</option><option value="night">Night</option></select></Field>
+        <p className="text-sm text-slate-500">Now: {req ? shiftBadge(req.from) : null}</p>
+        <Field label="Change to"><select className="input" value={to} onChange={(e) => setTo(e.target.value)}>{['off', 'morning', 'night'].filter((x) => x !== req?.from).map((x) => <option key={x} value={x}>{x[0].toUpperCase() + x.slice(1)}</option>)}</select></Field>
         <Field label="Reason"><textarea className="input" required value={reason} onChange={(e) => setReason(e.target.value)} /></Field>
         <ErrorBox error={err} />
         <button className="btn-primary">Send request</button>
