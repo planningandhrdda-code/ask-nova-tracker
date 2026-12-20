@@ -77,6 +77,7 @@ export default function Layout() {
   }, [profile])
 
   const newVersion = useNewVersion()
+  const [refreshing, setRefreshing] = useState(false)
   const pending = usePending(profile?.role === 'manager')
   const chat = useShiftChatAlerts(profile ? { id: profile.id, role: profile.role } : null, loc.pathname === '/shift-chat')
   if (!profile) return null
@@ -119,7 +120,7 @@ export default function Layout() {
         {newVersion && (
           <div className="print:hidden bg-brand-600 text-white text-sm px-4 py-2 flex items-center justify-center gap-3">
             A new version of the app is available.
-            <button className="rounded-md bg-white text-brand-700 font-semibold px-3 py-1" onClick={() => window.location.reload()}>Refresh now</button>
+            <button className="rounded-md bg-white text-brand-700 font-semibold px-3 py-1" disabled={refreshing} onClick={() => { setRefreshing(true); hardRefresh(newVersion || undefined) }}>{refreshing ? 'Refreshing…' : 'Refresh now'}</button>
           </div>
         )}
         <header className="print:hidden sticky top-0 z-20 h-16 bg-white/80 backdrop-blur border-b border-slate-200 flex items-center justify-between px-4 lg:px-8">
@@ -164,13 +165,24 @@ export default function Layout() {
 
 declare const __BUILD_ID__: string
 
+// A plain reload on iPhone (Safari / Home Screen app) can load the same cached page again,
+// so the "new version" banner never goes away. Fetch the page fresh, clear caches,
+// then open it at a new address (?v=…) that no cache has seen.
+export async function hardRefresh(build?: string) {
+  const base = import.meta.env.BASE_URL
+  try { await Promise.all([fetch(base, { cache: 'reload' }), fetch(`${base}index.html`, { cache: 'reload' })]) } catch { /* offline */ }
+  try { if ('caches' in window) for (const k of await caches.keys()) await caches.delete(k) } catch { /* not available */ }
+  try { for (const r of (await navigator.serviceWorker?.getRegistrations()) ?? []) await r.update() } catch { /* none */ }
+  window.location.replace(`${window.location.origin}${base}?v=${build ?? 'x'}-${Date.now()}${window.location.hash}`)
+}
+
 // Tells people to refresh when a newer version has been published, so nobody keeps using an old copy from the browser cache.
 function useNewVersion() {
-  const [stale, setStale] = useState(false)
+  const [stale, setStale] = useState('')
   useEffect(() => {
     if (import.meta.env.DEV) return
     const check = () => fetch(`${import.meta.env.BASE_URL}version.json?t=${Date.now()}`, { cache: 'no-store' })
-      .then((r) => r.json()).then((v) => { if (v.build && v.build !== __BUILD_ID__) setStale(true) }).catch(() => {})
+      .then((r) => r.json()).then((v) => { if (v.build && v.build !== __BUILD_ID__) setStale(String(v.build)) }).catch(() => {})
     check()
     const t = setInterval(check, 3 * 60000)
     const onFocus = () => document.visibilityState === 'visible' && check()

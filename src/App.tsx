@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { supabase } from './lib/supabase'
 import { HashRouter, Navigate, Route, Routes } from 'react-router-dom'
 import { AuthProvider, useAuth } from './lib/auth'
-import Layout from './components/Layout'
+import Layout, { hardRefresh } from './components/Layout'
 import Login from './pages/Login'
 import LinkLogin from './pages/LinkLogin'
 import Notifications from './pages/shared/Notifications'
@@ -42,7 +42,7 @@ function SlowLoading() {
     {slow && <div className="mt-4 space-y-3 max-w-md">
       <p className="text-sm">This is taking longer than usual. Try reloading. If it still doesn't open, sign out and sign in again.</p>
       <div className="flex gap-2">
-        <button className="btn-primary" onClick={() => window.location.reload()}>Reload</button>
+        <button className="btn-primary" onClick={() => hardRefresh()}>Reload</button>
         <button className="btn-secondary" onClick={async () => {
           await supabase.auth.signOut({ scope: 'local' }).catch(() => {})
           Object.keys(localStorage).filter((k) => k.startsWith('sb-')).forEach((k) => localStorage.removeItem(k))
