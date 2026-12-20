@@ -38,6 +38,9 @@ export default function ManagerDashboard() {
   // After 1 AM on a night shift, people who leave at 1 AM are no longer expected (unless still checked in).
   const cairoHour = Number(new Intl.DateTimeFormat('en-GB', { timeZone: 'Africa/Cairo', hour: '2-digit', hourCycle: 'h23' }).format(new Date()))
   const afterOne = cur.shift === 'night' && cairoHour >= 1 && cairoHour < 12
+  // The shift shown hasn't started yet (7–8 PM before the night, 6–9 AM before the morning)
+  const notStarted = !live && ((cur.shift === 'night' && cairoHour >= 19) || (cur.shift === 'morning' && cairoHour < 9))
+  const startsAt = cur.shift === 'night' ? '8 PM' : '9 AM'
   const expectedNow = onShiftIds.filter((id) => !afterOne || workingNow.some((a: any) => a.user_id === id)
     || !data.sched.some((s: any) => s.user_id === id && s.shift === 'night' && s.end_time?.startsWith('01')))
   const interval = data.settings?.update_interval_minutes ?? 60
@@ -65,12 +68,12 @@ export default function ManagerDashboard() {
 
   return (
     <>
-      <PageHeader title="Dashboard" subtitle={<>Current shift: {shiftBadge(cur.shift)} {fmtDate(cur.work_date)} {live ? <Badge tone="green">Live</Badge> : <Badge>Between shifts</Badge>}</>}
+      <PageHeader title="Dashboard" subtitle={<>Current shift: {shiftBadge(cur.shift)} {fmtDate(cur.work_date)} {live ? <Badge tone="green">Live</Badge> : notStarted ? <Badge tone="blue">Starts {startsAt}</Badge> : <Badge>Between shifts</Badge>}</>}
         actions={<button className="btn-secondary" disabled={loading} onClick={() => reload()}><RefreshCw size={16} className={loading ? 'animate-spin' : ''} /> {loading ? 'Refreshing…' : 'Refresh'}</button>} />
       <PendingBanner />
       <div className="grid grid-cols-2 md:grid-cols-4 xl:grid-cols-6 gap-3 mb-6">
         <Stat label="Assistants" value={assistants.length} hint={`${assistants.filter((a) => a.category === 'online').length} online · ${assistants.filter((a) => a.category === 'on_ground').length} on-ground`} />
-        <Stat label="Working now" value={workingNow.length} hint={`of ${expectedNow.length} expected${afterOne ? ' (1–3 AM)' : ''}`} tone={workingNow.length < expectedNow.length && live ? 'warn' : 'default'} />
+        <Stat label="Working now" value={workingNow.length} hint={notStarted ? `${expectedNow.length} expected · starts ${startsAt}` : `of ${expectedNow.length} expected${afterOne ? ' (1–3 AM)' : ''}`} tone={workingNow.length < expectedNow.length && live ? 'warn' : 'default'} />
         <Stat label="Assistants morning / night" value={`${morningIds.size} / ${nightIds.size}`} hint={`+ supervisors ${supMorning} / ${supNight}`} />
         <Stat label="Supervisors active" value={supNow.filter((s: any) => !s.final_submitted_at).length} hint={`of ${supervisors.length}`} />
         <Stat label="Resolved today" value={dayTotal()} hint={`Morning ${dayTotal('morning')} · Night ${dayTotal('night')} · ${data.reps.length} reports`} tone="good" />
@@ -79,7 +82,7 @@ export default function ManagerDashboard() {
 
       {details && <ShiftDetails assistantId={details} name={people[details]?.full_name ?? ''} workDate={cur.work_date} shift={cur.shift} people={people} onClose={() => setDetails(null)} />}
       <div className="grid xl:grid-cols-3 gap-6">
-        <Card title="Live shift: assistants" className="xl:col-span-2">
+        <Card title={notStarted ? `Next shift: assistants (starts ${startsAt})` : 'Live shift: assistants'} className="xl:col-span-2">
           {!onShiftIds.length ? <Empty>No assistants scheduled for this shift.</Empty> : (
             <div className="overflow-x-auto -m-5"><table className="tbl">
               <thead><tr><th>Assistant</th><th>Category</th><th>Supervisor</th><th>Check-in</th><th>Status</th><th>Supervised</th><th className="whitespace-nowrap">Resolved <span className="ml-1 rounded-full bg-emerald-100 text-emerald-700 px-2 py-0.5 normal-case">{onShiftIds.reduce((t, id) => {
@@ -94,16 +97,16 @@ export default function ManagerDashboard() {
                 const p = people[id]
                 return <tr key={id}>
                   <td className="font-medium">{p?.full_name}</td><td>{categoryLabel(p?.category)}</td><td className="whitespace-nowrap">{supOf(id).map((x: string) => people[x]?.full_name?.split(' ')[0]).join(' / ') || <span className="text-slate-400">—</span>}</td>
-                  <td>{a ? fmtTime(a.check_in_at) : <Badge tone="red">Not checked in</Badge>}</td>
+                  <td>{a ? fmtTime(a.check_in_at) : notStarted ? <Badge tone="blue">Starts {data.sched.find((x: any) => x.user_id === id && x.shift === cur.shift)?.start_time?.slice(0, 5) ?? startsAt}</Badge> : <Badge tone="red">Not checked in</Badge>}</td>
                   <td>{a && !a.check_out_at ? <Badge tone="green">Working</Badge> : a ? <Badge>Checked out</Badge> : '—'}</td>
-                  <td>{supd ? <Badge tone="green">Yes</Badge> : <Badge tone="amber">Not yet</Badge>}</td>
+                  <td>{supd ? <Badge tone="green">Yes</Badge> : notStarted && !a ? <span className="text-slate-400">—</span> : <Badge tone="amber">Not yet</Badge>}</td>
                   <td>{(() => {
                     // While the assistant is still working the number keeps changing (even after they pressed Submit), so it's "so far".
                     // It becomes final once they check out or the shift ends.
                     const lc = data.live.find((x: any) => x.assistant_id === id && x.shift === cur.shift)
                     const n = rep?.chats_resolved ?? lc?.chats_resolved
                     const working = live && a && !a.check_out_at
-                    if (n == null && !a) return <Badge tone={live ? 'gray' : 'red'}>Missing</Badge>
+                    if (n == null && !a) return notStarted ? <span className="text-slate-400">—</span> : <Badge tone={live ? 'gray' : 'red'}>Missing</Badge>
                     return <span className="whitespace-nowrap"><span className="font-semibold">{n ?? 0}</span>{' '}
                       {working ? <span className="text-xs text-slate-400">so far</span> : rep ? <span className="text-xs text-emerald-600">final</span> : <Badge tone="red">No report</Badge>}
                       {rep && <span className="block text-[10px] text-emerald-600">✓ report sent</span>}</span>
@@ -115,7 +118,7 @@ export default function ManagerDashboard() {
         </Card>
 
         <Card title="Supervisors now">
-          {!activeSups.length ? <Empty>No supervisor is on shift right now.</Empty> : (
+          {!activeSups.length ? <Empty>{notStarted ? `The shift starts at ${startsAt}. Supervisors show here once they check in.` : "No supervisor is on shift right now."}</Empty> : (
             <ul className="space-y-3">{supervisors.filter((s) => activeSups.some((x: any) => x.supervisor_id === s.id)).map((s) => {
               const ss = activeSups.find((x: any) => x.supervisor_id === s.id)
               const last = [...ss.supervisor_updates.map((u: any) => u.created_at), ...ss.supervision_records.map((r: any) => r.created_at), ss.check_in_at].sort().pop()
