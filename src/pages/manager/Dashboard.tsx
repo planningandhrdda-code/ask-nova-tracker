@@ -5,7 +5,7 @@ import { usePending } from '../../lib/pending'
 import { supabase } from '../../lib/supabase'
 import { byId, useLoad, useTeam } from '../../lib/hooks'
 import { Badge, Card, Empty, Loading, Modal, PageHeader, Stat, avg, categoryLabel, shiftBadge } from '../../lib/ui'
-import { currentShift, fmtDate, fmtTime, minutesSince, monthStart, nightEndLabel, shiftLive } from '../../lib/time'
+import { coverWindow, currentShift, fmtDate, fmtTime, minutesSince, monthStart, nightEndLabel, shiftLive } from '../../lib/time'
 
 export default function ManagerDashboard() {
   const team = useTeam()
@@ -14,7 +14,7 @@ export default function ManagerDashboard() {
   const live = shiftLive()
   const [details, setDetails] = useState<string | null>(null)
   const { data, loading } = useLoad(async () => {
-    const [sched, att, reps, sups, inc, settings, liveCounts] = await Promise.all([
+    const [sched, att, reps, sups, inc, settings, liveCounts, asg] = await Promise.all([
       supabase.from('schedule_entries').select('*').eq('work_date', cur.work_date).neq('shift', 'off'),
       supabase.from('attendance').select('*').eq('work_date', cur.work_date),
       supabase.from('assistant_daily_reports').select('*').eq('work_date', cur.work_date),
@@ -22,8 +22,9 @@ export default function ManagerDashboard() {
       supabase.from('incidents').select('id, status, severity, type, title, created_at').order('created_at', { ascending: false }).limit(300),
       supabase.from('app_settings').select('*').single(),
       supabase.from('live_counts').select('*').eq('work_date', cur.work_date),
+      supabase.from('shift_assignments').select('assistant_id, supervisor_id').eq('work_date', cur.work_date).eq('shift', cur.shift),
     ])
-    return { sched: sched.data ?? [], att: att.data ?? [], reps: reps.data ?? [], sups: sups.data ?? [], inc: inc.data ?? [], settings: settings.data, live: liveCounts.data ?? [] }
+    return { sched: sched.data ?? [], att: att.data ?? [], reps: reps.data ?? [], sups: sups.data ?? [], inc: inc.data ?? [], settings: settings.data, live: liveCounts.data ?? [], asg: asg.data ?? [] }
   })
   if (loading || team.loading || !data) return <Loading />
 
@@ -40,6 +41,14 @@ export default function ManagerDashboard() {
   const interval = data.settings?.update_interval_minutes ?? 60
   const grace = data.settings?.update_grace_minutes ?? 15
   const supNow = data.sups.filter((s: any) => s.shift === cur.shift)
+  // Supervisors working right now: checked in, final report not submitted, and (if hours are split) inside their own hours.
+  const activeSups = supNow.filter((s: any) => !s.final_submitted_at)
+  const inHours = activeSups.filter((s: any) => { const w = coverWindow(s); return !w.split || (Date.now() >= w.start.getTime() && Date.now() < w.end.getTime()) })
+  const supOf = (id: string) => {
+    const taker = data.asg.find((x: any) => x.assistant_id === id)?.supervisor_id
+    if (taker && activeSups.some((s: any) => s.supervisor_id === taker)) return [taker]
+    return (inHours.length ? inHours : activeSups).map((s: any) => s.supervisor_id)
+  }
   const unresolved = data.inc.filter((i: any) => !['resolved', 'rejected'].includes(i.status))
   // Assistants only (supervisors are counted separately): on the schedule or checked in for that shift.
   const shiftPeople = (sh: string, role: string) => new Set([...data.sched.filter((s: any) => s.shift === sh).map((s: any) => s.user_id), ...data.att.filter((a: any) => a.shift === sh).map((a: any) => a.user_id)].filter((id) => people[id]?.role === role))
@@ -70,7 +79,7 @@ export default function ManagerDashboard() {
         <Card title="Live shift: assistants" className="xl:col-span-2">
           {!onShiftIds.length ? <Empty>No assistants scheduled for this shift.</Empty> : (
             <div className="overflow-x-auto -m-5"><table className="tbl">
-              <thead><tr><th>Assistant</th><th>Category</th><th>Group</th><th>Check-in</th><th>Status</th><th>Supervised</th><th className="whitespace-nowrap">Resolved <span className="ml-1 rounded-full bg-emerald-100 text-emerald-700 px-2 py-0.5 normal-case">{onShiftIds.reduce((t, id) => {
+              <thead><tr><th>Assistant</th><th>Category</th><th>Supervisor</th><th>Check-in</th><th>Status</th><th>Supervised</th><th className="whitespace-nowrap">Resolved <span className="ml-1 rounded-full bg-emerald-100 text-emerald-700 px-2 py-0.5 normal-case">{onShiftIds.reduce((t, id) => {
                 const r = data.reps.find((x: any) => x.assistant_id === id && x.shift === cur.shift)
                 const lc = data.live.find((x: any) => x.assistant_id === id && x.shift === cur.shift)
                 return t + (r ? r.chats_resolved : lc?.chats_resolved ?? 0)
@@ -81,7 +90,7 @@ export default function ManagerDashboard() {
                 const supd = supNow.some((s: any) => s.supervision_records.some((r: any) => r.assistant_id === id))
                 const p = people[id]
                 return <tr key={id}>
-                  <td className="font-medium">{p?.full_name}</td><td>{categoryLabel(p?.category)}</td><td>{people[p?.discussion_supervisor_id ?? '']?.full_name?.split(' ')[0] ?? '—'}</td>
+                  <td className="font-medium">{p?.full_name}</td><td>{categoryLabel(p?.category)}</td><td className="whitespace-nowrap">{supOf(id).map((x: string) => people[x]?.full_name?.split(' ')[0]).join(' / ') || <span className="text-slate-400">—</span>}</td>
                   <td>{a ? fmtTime(a.check_in_at) : <Badge tone="red">Not checked in</Badge>}</td>
                   <td>{a && !a.check_out_at ? <Badge tone="green">Working</Badge> : a ? <Badge>Checked out</Badge> : '—'}</td>
                   <td>{supd ? <Badge tone="green">Yes</Badge> : <Badge tone="amber">Not yet</Badge>}</td>
@@ -96,10 +105,9 @@ export default function ManagerDashboard() {
         </Card>
 
         <Card title="Supervisors now">
-          {!supervisors.length ? <Empty>No supervisors.</Empty> : (
-            <ul className="space-y-3">{supervisors.map((s) => {
-              const ss = supNow.find((x: any) => x.supervisor_id === s.id)
-              if (!ss) return <li key={s.id} className="flex justify-between text-sm"><span className="font-medium">{s.full_name}</span><Badge>Not checked in</Badge></li>
+          {!activeSups.length ? <Empty>No supervisor is on shift right now.</Empty> : (
+            <ul className="space-y-3">{supervisors.filter((s) => activeSups.some((x: any) => x.supervisor_id === s.id)).map((s) => {
+              const ss = activeSups.find((x: any) => x.supervisor_id === s.id)
               const last = [...ss.supervisor_updates.map((u: any) => u.created_at), ...ss.supervision_records.map((r: any) => r.created_at), ss.check_in_at].sort().pop()
               const lastUpd = [...ss.supervisor_updates.map((u: any) => u.created_at)].sort().pop() ?? ss.check_in_at
               const late = !ss.final_submitted_at && minutesSince(lastUpd) > interval + grace
