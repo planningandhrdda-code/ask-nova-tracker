@@ -132,13 +132,13 @@ export default function Layout() {
             {unread > 0 && <span className="absolute -top-1.5 -right-2 bg-rose-600 text-white text-[10px] font-bold rounded-full px-1.5">{unread}</span>}
           </NavLink>
         </header>
-        {chat.toast && loc.pathname !== '/shift-chat' && (
+        {chat.show && loc.pathname !== '/shift-chat' && (
           <div className="print:hidden sticky top-16 z-20 px-3 pt-2">
-            <div className={`mx-auto flex max-w-xl items-center gap-3 rounded-xl px-4 py-3 shadow-lg ${chat.toast.is_announcement ? 'bg-amber-400 text-slate-900' : 'bg-slate-900 text-white'}`}>
+            <div className={`mx-auto flex max-w-xl items-center gap-3 rounded-xl px-4 py-3 shadow-lg ${chat.toast?.is_announcement ? 'bg-amber-400 text-slate-900' : 'bg-rose-600 text-white'}`}>
               <MessagesSquare size={20} className="shrink-0" />
               <button className="min-w-0 flex-1 text-left text-sm" onClick={() => { chat.dismiss(); nav('/shift-chat') }}>
-                <div className="font-semibold">{chat.toast.is_announcement ? '📢 New announcement' : 'New message in shift chat'}</div>
-                <div className="truncate opacity-80">{chat.toast.kind === 'photo' ? '📷 Photo' : chat.toast.kind === 'voice' ? '🎤 Voice note' : chat.toast.body}</div>
+                <div className="font-semibold">{chat.toast?.is_announcement ? '📢 New announcement' : `${chat.unread} new message${chat.unread > 1 ? 's' : ''} in your shift chat`}</div>
+                {chat.toast && <div className="truncate opacity-80">{chat.toast.kind === 'photo' ? '📷 Photo' : chat.toast.kind === 'voice' ? '🎤 Voice note' : chat.toast.body}</div>}
               </button>
               <button className="rounded-md bg-white/20 px-3 py-1 text-xs font-semibold" onClick={() => { chat.dismiss(); nav('/shift-chat') }}>Open</button>
               <button onClick={chat.dismiss}><X size={16} /></button>

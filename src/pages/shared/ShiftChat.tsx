@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Check, Image as ImageIcon, Megaphone, Mic, Pin, Reply, Send, Square, Trash2, X } from 'lucide-react'
+import { Eye, Image as ImageIcon, Megaphone, Mic, Pin, Reply, Send, Square, Trash2, X } from 'lucide-react'
 import { useAuth } from '../../lib/auth'
 import { supabase } from '../../lib/supabase'
 import { byId, useTeam } from '../../lib/hooks'
@@ -66,9 +66,15 @@ function Room({ workDate, shift, sup, me, people }: { workDate: string; shift: s
   const [err, setErr] = useState<string | null>(null)
   const [showPins, setShowPins] = useState(() => window.innerWidth >= 640)
   const [replyTo, setReplyTo] = useState<ChatMsg | null>(null)
+  const [reads, setReads] = useState<{ user_id: string; read_at: string }[]>([])
+  const [seenOpen, setSeenOpen] = useState<string | null>(null)
   const bottom = useRef<HTMLDivElement>(null)
   const isOwner = me.id === sup
-  const canSeen = isOwner || me.role === 'manager'
+  // Read receipt: everyone except the manager marks the chat as read while it's open.
+  const markRead = () => {
+    if (me.role === 'manager' || document.visibilityState !== 'visible') return
+    supabase.from('shift_chat_reads').upsert({ work_date: workDate, shift, supervisor_id: sup, user_id: me.id, read_at: new Date().toISOString() }).then(() => {})
+  }
 
   const sign = async (list: ChatMsg[]) => {
     const paths = list.filter((m) => m.media_path && !urls[m.media_path]).map((m) => m.media_path!)
@@ -89,17 +95,27 @@ function Room({ workDate, shift, sup, me, people }: { workDate: string; shift: s
       if (m.error) setErr(m.error.message)
       setMsgs((m.data ?? []) as ChatMsg[]); setPinned((p.data ?? []) as ChatMsg[])
       sign([...(m.data ?? []), ...(p.data ?? [])] as ChatMsg[])
+      const r = await supabase.from('shift_chat_reads').select('user_id, read_at').eq('work_date', workDate).eq('shift', shift as any).eq('supervisor_id', sup)
+      if (alive) setReads(r.data ?? [])
+      markRead()
     })()
+    const onVis = () => markRead()
+    document.addEventListener('visibilitychange', onVis)
     const ch = supabase.channel(`shift-chat-${workDate}-${shift}-${sup}-${Math.random().toString(36).slice(2)}`)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'shift_chat_messages', filter: `supervisor_id=eq.${sup}` }, (p) => {
         if (p.eventType === 'DELETE') { const id = (p.old as any).id; setMsgs((l) => l?.filter((x) => x.id !== id) ?? l); setPinned((l) => l.filter((x) => x.id !== id)); return }
         const m = p.new as ChatMsg
         if (m.work_date !== workDate || m.shift !== shift) return
         setMsgs((l) => { if (!l) return l; const i = l.findIndex((x) => x.id === m.id); if (i >= 0) { const c = [...l]; c[i] = m; return c } return [...l, m] })
-        sign([m]); markChatRead()
+        sign([m]); markChatRead(); if (p.eventType === 'INSERT') markRead()
+      })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'shift_chat_reads', filter: `supervisor_id=eq.${sup}` }, (p) => {
+        const r = p.new as any
+        if (!r?.user_id || r.work_date !== workDate || r.shift !== shift) return
+        setReads((l) => [...l.filter((x) => x.user_id !== r.user_id), { user_id: r.user_id, read_at: r.read_at }])
       })
       .subscribe()
-    return () => { alive = false; supabase.removeChannel(ch) }
+    return () => { alive = false; supabase.removeChannel(ch); document.removeEventListener('visibilitychange', onVis) }
   }, [workDate, shift, sup])
 
   useEffect(() => { bottom.current?.scrollIntoView({ block: 'end' }) }, [msgs?.length])
@@ -121,11 +137,6 @@ function Room({ workDate, shift, sup, me, people }: { workDate: string; shift: s
     setMsgs((l) => (l && !l.some((x) => x.id === data.id) ? [...l, data as ChatMsg] : l))
     sign([data as ChatMsg])
     return true
-  }
-  async function seen(m: ChatMsg) {
-    const { error } = await supabase.rpc('shift_chat_seen', { p_id: m.id })
-    if (error) setErr(error.message)
-    else setMsgs((l) => l?.map((x) => (x.id === m.id ? { ...x, seen_by: me.id, seen_at: new Date().toISOString() } : x)) ?? l)
   }
   async function remove(m: ChatMsg) {
     if (!confirm(m.is_announcement ? 'Delete this announcement? It will also disappear from later chats.' : 'Delete this message?')) return
@@ -159,12 +170,16 @@ function Room({ workDate, shift, sup, me, people }: { workDate: string; shift: s
           const mine = m.sender_id === me.id
           const fromSup = m.sender_id === sup
           const q = m.reply_to ? byMsg[m.reply_to] : null
-          const actions = <div className={`mt-1 flex flex-wrap items-center gap-3 text-[11px] ${mine ? 'justify-end' : ''}`}>
-            {m.seen_at && <span className="text-emerald-600 flex items-center gap-0.5"><Check size={12} /> Seen {fmtTime(m.seen_at)}</span>}
-            {canSeen && !fromSup && !m.seen_at && <button className="font-semibold text-emerald-700 hover:underline flex items-center gap-0.5" onClick={() => seen(m)}><Check size={12} /> Seen</button>}
+          const seenBy = reads.filter((r) => r.user_id !== m.sender_id && new Date(r.read_at) >= new Date(m.created_at))
+          const actions = <><div className={`mt-1 flex flex-wrap items-center gap-3 text-[11px] ${mine ? 'justify-end' : ''}`}>
+            <button className={`flex items-center gap-0.5 ${seenBy.length ? 'text-emerald-700 font-semibold' : 'text-slate-400'}`} onClick={() => setSeenOpen(seenOpen === m.id ? null : m.id)}><Eye size={12} /> {seenBy.length}</button>
             <button className="text-slate-500 hover:text-brand-700 flex items-center gap-0.5" onClick={() => setReplyTo(m)}><Reply size={12} /> Reply</button>
             {(mine || me.role === 'manager') && <button className="text-slate-400 hover:text-rose-600" onClick={() => remove(m)}><Trash2 size={12} /></button>}
           </div>
+          {seenOpen === m.id && <div className={`mt-1 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs shadow-sm ${mine ? 'ml-auto' : ''} w-fit max-w-full`}>
+            <div className="mb-1 font-semibold text-slate-600">Seen by {seenBy.length}</div>
+            {!seenBy.length ? <div className="text-slate-400">Nobody yet</div> : seenBy.map((r) => <div key={r.user_id} className="flex justify-between gap-4"><span>{people[r.user_id]?.full_name ?? '—'}</span><span className="text-slate-400">{fmtTime(r.read_at)}</span></div>)}
+          </div>}</>
           if (m.is_announcement) return <div key={m.id} className="rounded-xl border-2 border-amber-300 bg-amber-50 px-4 py-3 shadow-sm">
             <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wide text-amber-700"><Megaphone size={15} /> Announcement <span className="ml-auto font-normal normal-case text-amber-600">{people[m.sender_id]?.full_name} · {fmtTime(m.created_at)}</span></div>
             <div className="mt-1.5 text-[15px] text-slate-900"><Body m={m} url={m.media_path ? urls[m.media_path] : undefined} /></div>{actions}

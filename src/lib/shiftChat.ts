@@ -25,6 +25,7 @@ export async function myRooms(workDate: string, shift: string): Promise<string[]
 export function useShiftChatAlerts(me: { id: string; role: string } | null, onChatPage: boolean) {
   const [unread, setUnread] = useState(0)
   const [toast, setToast] = useState<ChatMsg | null>(null)
+  const [hidden, setHidden] = useState(false)
   const rooms = useRef<string[]>([])
   const onPage = useRef(onChatPage)
   onPage.current = onChatPage
@@ -46,18 +47,19 @@ export function useShiftChatAlerts(me: { id: string; role: string } | null, onCh
         if (m.shift !== cur.shift || m.sender_id === me.id || !rooms.current.includes(m.supervisor_id)) return
         if (onPage.current) return
         setUnread((n) => n + 1)
-        setToast(m)
+        setToast(m); setHidden(false)
       })
       .subscribe()
     const onRead = () => { setUnread(0); setToast(null) }
+    // Backup in case the live connection drops: re-count every minute while the app is on screen.
+    const poll = setInterval(() => { if (document.visibilityState === 'visible' && !onPage.current) count() }, 60000)
     window.addEventListener('shift-chat-read', onRead)
     // Rooms can change during the shift (a supervisor takes or hands over assistants).
     const t = setInterval(() => { if (document.visibilityState === 'visible') myRooms(cur.work_date, cur.shift).then((r) => { rooms.current = r; count() }) }, 5 * 60000)
-    return () => { alive = false; supabase.removeChannel(ch); window.removeEventListener('shift-chat-read', onRead); clearInterval(t) }
+    return () => { alive = false; supabase.removeChannel(ch); window.removeEventListener('shift-chat-read', onRead); clearInterval(t); clearInterval(poll) }
   }, [me?.id, me?.role])
 
-  useEffect(() => { if (!toast) return; const t = setTimeout(() => setToast(null), 10000); return () => clearTimeout(t) }, [toast])
-  return { unread, toast, dismiss: () => setToast(null) }
+  return { unread, toast, show: unread > 0 && !hidden, dismiss: () => setHidden(true) }
 }
 
 /** Shrink a photo before upload (max 1600px, JPEG). */
