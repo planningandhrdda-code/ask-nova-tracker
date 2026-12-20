@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react'
-import { AlertTriangle, CheckCircle2, Clock, LogIn, Plus, RefreshCw, Trash2, Users } from 'lucide-react'
+import { Fragment, useEffect, useState } from 'react'
+import { AlertTriangle, CheckCircle2, ChevronDown, ChevronRight, Clock, LogIn, Plus, RefreshCw, Trash2, Users } from 'lucide-react'
 import MyWeek from '../../components/MyWeek'
 import { supabase } from '../../lib/supabase'
 import { isCovered, reviewsNeeded, reviewLabel } from '../../lib/coverage'
@@ -20,6 +20,8 @@ export default function SupervisorShift() {
   const [ok, setOk] = useState<string | null>(null)
   const [reviewFor, setReviewFor] = useState<string | null>(null)
   const [panel, setPanel] = useState<'hours' | 'split' | null>(null)
+  const [showLog, setShowLog] = useState(false)
+  const [openA, setOpenA] = useState<string | null>(null)
   const [, tick] = useState(0)
   useEffect(() => { const t = setInterval(() => tick((x) => x + 1), 30000); return () => clearInterval(t) }, [])
 
@@ -132,27 +134,45 @@ export default function SupervisorShift() {
         {!done && <UpdateForm onShift={mine} att={data.att} people={people} shiftId={ss.id} onDone={() => { setOk('Update sent.'); reload() }} interval={interval} sinceLast={sinceLast} />}
 
         <Card title="Coverage (my assistants)" actions={!done && <button className="btn-primary !py-1" onClick={() => setReviewFor('')}><Plus size={14} /> Add review</button>}>
-          <p className="text-xs text-slate-500 -mt-1 mb-4">Review at least <b>half</b> of each assistant's resolved chats. Green = done. Reviews by the other supervisor on this shift count too.</p>
+          <p className="text-xs text-slate-500 -mt-1 mb-4">Review at least <b>half</b> of each assistant's resolved chats. Green = done. Reviews by the other supervisor on this shift count too. <b>Got it</b> = how many of your feedback reviews the assistant confirmed reading. Tap a name to see your feedback.</p>
           {!mine.length ? <Empty>{onShift.length ? 'All assistants on this shift were taken by other supervisors.' : 'No assistants scheduled or checked in for this shift yet.'}</Empty> : (
-            <div className="overflow-x-auto -mx-5 -my-5"><table className="tbl"><thead><tr><th>Assistant</th><th>Check-in</th><th>Reviewed / resolved</th><th>Report</th><th /></tr></thead>
+            <div className="overflow-x-auto -mx-5 -my-5"><table className="tbl"><thead><tr><th>Assistant</th><th>Reviewed / resolved</th><th title="Your feedback the assistant confirmed with Got it">Got it</th><th>Check-in</th><th>Report</th><th /></tr></thead>
               <tbody>{mine.map((id) => {
                 const recs = data.records.filter((r: any) => r.assistant_id === id)
                 const a = data.att.find((x: any) => x.user_id === id)
                 const rep = data.reps.find((x: any) => x.assistant_id === id)
-                return <tr key={id}>
-                  <td className="font-medium">{people[id]?.full_name}{!data.assigned[id] && <span className="ml-1 text-[10px] text-slate-400">(not taken)</span>}</td>
-                  <td>{a ? fmtTime(a.check_in_at) : <Badge tone="red">No</Badge>}</td>
+                const got = recs.filter((r: any) => r.acknowledged_at).length
+                const isOpen = openA === id
+                return <Fragment key={id}><tr className="cursor-pointer" onClick={() => setOpenA(isOpen ? null : id)}>
+                  <td className="font-medium"><span className="inline-flex items-center gap-1">{isOpen ? <ChevronDown size={14} className="text-slate-400" /> : <ChevronRight size={14} className="text-slate-400" />}{people[id]?.full_name}</span>{!data.assigned[id] && <span className="ml-1 text-[10px] text-slate-400">(not taken)</span>}</td>
                   <td>{(() => { const n = reviewedOf(id); void recs
                     return <Badge tone={isCovered(n, resolvedOf(id)) ? 'green' : n ? 'amber' : 'red'}>{reviewLabel(n, resolvedOf(id))}</Badge> })()}</td>
+                  <td>{recs.length ? <Badge tone={got === recs.length ? 'green' : got ? 'amber' : 'red'}>{got}/{recs.length}</Badge> : <span className="text-slate-400">—</span>}</td>
+                  <td>{a ? fmtTime(a.check_in_at) : <Badge tone="red">No</Badge>}</td>
                   <td>{rep ? `${rep.chats_resolved} resolved` : resolvedOf(id) != null ? `${resolvedOf(id)} so far` : '—'}</td>
-                  <td>{!done && <button className="text-xs text-brand-700 underline" onClick={() => setReviewFor(id)}>Review</button>}</td>
+                  <td>{!done && <button className="text-xs text-brand-700 underline" onClick={(e) => { e.stopPropagation(); setReviewFor(id) }}>Review</button>}</td>
                 </tr>
+                {isOpen && <tr><td colSpan={6} className="!bg-slate-50">
+                  {!recs.length ? <p className="text-xs text-slate-400">You haven't sent feedback to this assistant on this shift yet.</p> : (
+                    <ul className="space-y-2 text-sm">{recs.map((r: any) => (
+                      <li key={r.id} className="rounded-lg border border-slate-200 bg-white p-2">
+                        <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
+                          <span>{fmtTime(r.created_at)}</span><span>· Student ID {r.chat_reviews.map((c: any) => c.chat_ref).join(', ') || '—'}</span>
+                          {r.acknowledged_at ? <Badge tone="green">Got it ✓ {fmtTime(r.acknowledged_at)}</Badge> : <Badge tone="amber">Not seen yet</Badge>}
+                        </div>
+                        {r.notes ? <p className="mt-1 whitespace-pre-wrap">{r.notes}</p> : <p className="mt-1 text-xs text-slate-400">No written feedback (ratings only).</p>}
+                        {r.issues && <p className="mt-1 text-rose-600 text-xs">Issue: {r.issues}</p>}
+                        {r.chat_reviews.map((c: any) => <div key={c.id} className="text-xs text-slate-500 mt-1">{c.is_academic === false ? 'Non-academic' : 'Academic'} · accuracy {c.accuracy ?? '—'}/5, clarity {c.clarity ?? '—'}/5, tone {c.tone ?? '—'}/5{c.comment && ` · ${c.comment}`}</div>)}
+                      </li>))}</ul>)}
+                </td></tr>}
+                </Fragment>
               })}</tbody></table></div>
           )}
         </Card>
 
-        <Card title="Supervision log" className="lg:col-span-2">
-          {!data.records.length && !data.updates.length ? <Empty>Nothing recorded yet.</Empty> : (
+        <Card title="Supervision log" className="lg:col-span-2" actions={<button className="btn-secondary !py-1" onClick={() => setShowLog(!showLog)}>
+          {showLog ? <ChevronDown size={14} /> : <ChevronRight size={14} />} {showLog ? 'Hide' : 'Show'} ({data.records.length + data.updates.length})</button>}>
+          {!showLog ? <p className="text-xs text-slate-400">Your reviews and updates on this shift. Tap Show to see them.</p> : !data.records.length && !data.updates.length ? <Empty>Nothing recorded yet.</Empty> : (
             <ul className="space-y-2 text-sm">
               {[...data.records.map((r: any) => ({ ...r, kind: 'review' })), ...data.updates.map((u: any) => ({ ...u, kind: 'update' }))]
                 .sort((a, b) => b.created_at.localeCompare(a.created_at)).map((x: any) => (
