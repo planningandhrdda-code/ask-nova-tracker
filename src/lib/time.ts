@@ -26,6 +26,14 @@ export function currentShift(d = new Date()): { work_date: string; shift: 'morni
   return { work_date: date, shift: 'morning' }
 }
 
+/** The only shift an assistant can check in to now: 6 AM–6 PM = today's morning, after 6 PM = tonight (until 6 AM). Same rule in the DB. */
+export function checkinShift(d = new Date()): { work_date: string; shift: 'morning' | 'night' } {
+  const { date, hour } = cairoParts(d)
+  if (hour < 6) return { work_date: addDays(date, -1), shift: 'night' }
+  if (hour >= 18) return { work_date: date, shift: 'night' }
+  return { work_date: date, shift: 'morning' }
+}
+
 /** Is a shift actually in progress right now (inside its working hours)? */
 export function shiftLive(d = new Date()): 'morning' | 'night' | null {
   const { hour } = cairoParts(d)

@@ -6,14 +6,14 @@ import { supabase } from '../../lib/supabase'
 import { useAuth } from '../../lib/auth'
 import { useLoad } from '../../lib/hooks'
 import { Badge, Card, ErrorBox, Field, Loading, PageHeader, Stat, Success, shiftBadge } from '../../lib/ui'
-import { addDays, currentShift, fmtDate, fmtDateTime, fmtTime, monthStart, todayCairo, weekStart } from '../../lib/time'
+import { addDays, checkinShift, currentShift, fmtDate, fmtDateTime, fmtTime, monthStart, todayCairo, weekStart } from '../../lib/time'
 
 export default function AssistantToday() {
   const { profile } = useAuth()
   const me = profile!
   const cur = currentShift()
-  const [workDate, setWorkDate] = useState(cur.work_date)
-  const [shift, setShift] = useState<'morning' | 'night'>(cur.shift)
+  const [workDate, setWorkDate] = useState(checkinShift().work_date)
+  const [shift, setShift] = useState<'morning' | 'night'>(checkinShift().shift)
   const [err, setErr] = useState<string | null>(null)
   const [ok, setOk] = useState<string | null>(null)
 
@@ -34,14 +34,9 @@ export default function AssistantToday() {
   }, [workDate, shift])
 
 
-  // Open on the shift I'm actually scheduled for today (e.g. Night), not just the clock's guess.
-  const picked = useRef('')
-  useEffect(() => {
-    if (!data || data.att || picked.current === workDate) return
-    picked.current = workDate
-    const mine = data.sched.filter((x: any) => x.work_date === workDate && x.shift !== 'off').map((x: any) => x.shift)
-    if (mine.length === 1 && mine[0] !== shift) setShift(mine[0])
-  }, [data, workDate, shift])
+  // Re-render every minute so the check-in box follows the clock (e.g. Morning closes at 6 PM).
+  const [, tick] = useState(0)
+  useEffect(() => { const t = setInterval(() => tick((x) => x + 1), 60000); return () => clearInterval(t) }, [])
 
   async function run(fn: () => PromiseLike<{ error: any }>, msg: string) {
     setErr(null); setOk(null)
@@ -80,21 +75,23 @@ export default function AssistantToday() {
             </select>
           </div>}>
           {!data.att ? (
-            <button className="btn-primary w-full py-3" onClick={() => {
-              // Guard against checking in to the wrong shift (e.g. the page was opened before 7 PM and still shows Morning).
-              const mine = data.sched.filter((x: any) => x.work_date === workDate && x.shift !== 'off').map((x: any) => x.shift)
-              const now = currentShift()
-              const better = mine.length && !mine.includes(shift) ? mine[0] : !mine.length && now.work_date === workDate && now.shift !== shift ? now.shift : null
-              if (better) {
-                const label = (x: string) => x[0].toUpperCase() + x.slice(1)
-                if (!window.confirm(`${mine.length ? 'Your schedule today is' : 'The current shift is'} ${label(better)}, not ${label(shift)}.\n\nCheck in for ${label(better)}?`)) return
-                setShift(better)
-                return run(() => supabase.from('attendance').insert({ user_id: me.id, work_date: workDate, shift: better }), 'Checked in. Have a great shift!')
-              }
-              run(() => supabase.from('attendance').insert({ user_id: me.id, work_date: workDate, shift }), 'Checked in. Have a great shift!')
-            }}>
+            (() => {
+              // Check-in is only open for the shift that is on now / starting next. Ended shifts can't be checked in to.
+              const open = checkinShift()
+              const label = `${open.shift === 'night' ? 'Night' : 'Morning'} · ${fmtDate(open.work_date)}`
+              if (open.work_date !== workDate || open.shift !== shift) return (
+                <div className="rounded-lg bg-slate-50 border border-slate-200 p-3 text-sm text-slate-600">
+                  Check-in isn't open for this shift. You can only check in to the current shift: <b>{label}</b>.
+                  <button className="btn-primary w-full py-3 mt-3" onClick={() => { setWorkDate(open.work_date); setShift(open.shift) }}><LogIn size={18} /> Go to {label}</button>
+                </div>)
+              return <button className="btn-primary w-full py-3" onClick={() => {
+                const now = checkinShift()
+                if (now.work_date !== open.work_date || now.shift !== open.shift) { setWorkDate(now.work_date); setShift(now.shift); setErr('That shift has ended. You are now on the current shift: press Check in again.'); return }
+                run(() => supabase.from('attendance').insert({ user_id: me.id, work_date: now.work_date, shift: now.shift }), 'Checked in. Have a great shift!')
+              }}>
               <LogIn size={18} /> Check in now
             </button>
+            })()
           ) : (
             <div className="space-y-3">
               <div className="flex items-center justify-between gap-2"><span className="flex items-center gap-2 text-emerald-700"><CheckCircle2 size={18} /> Checked in at <b>{fmtTime(data.att.check_in_at)}</b></span>

@@ -1,0 +1,2 @@
+-- Applied via MCP 2026-12-20: assistants can only check in to the current shift (Cairo): 06–18 morning, 18–06 night.
+-- checkin_shift(p_at) + trigger attendance_current_shift (enforce_attendance_shift, role assistant only).
