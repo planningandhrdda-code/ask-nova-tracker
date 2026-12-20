@@ -8,12 +8,14 @@ import { Badge, Card, Empty, ErrorBox, Field, Loading, Modal, PageHeader } from 
 import { fmtDateTime } from '../../lib/time'
 import { exportExcel } from '../../lib/export'
 
-const TYPES: Record<string, string> = { student: 'Student problem', technical: 'Website / technical', misconduct: 'Assistant performance / misconduct' }
+const TYPES: Record<string, string> = { student: 'Student problem', technical: 'Website / technical', misconduct: 'Assistant performance / misconduct', supervisor: 'Supervisors incidents' }
 const STATUS = ['open', 'under_review', 'pending_action', 'resolved', 'rejected']
 const statusTone: Record<string, string> = { open: 'red', under_review: 'amber', pending_action: 'blue', resolved: 'green', rejected: 'gray' }
 const sevTone: Record<string, string> = { low: 'gray', medium: 'blue', high: 'amber', critical: 'red' }
 const STUDENT_CATS = ['Rude / abusive behaviour', 'Repeated spam', 'Cheating / exam request', 'Personal data shared', 'Other']
 const MISCONDUCT_CATS = ['Scientific mistake', 'Late / absent', 'Low productivity', 'Unprofessional tone', 'Not responding to supervisor', 'Other']
+const SUPERVISOR_CATS = ['Late / absent', 'Missed hourly updates', 'Few chat reviews', 'Wrong or unfair review', 'No final report', 'Discussion not done', 'Unprofessional tone', 'Other']
+const catsFor = (t: string) => (t === 'student' ? STUDENT_CATS : t === 'supervisor' ? SUPERVISOR_CATS : MISCONDUCT_CATS)
 
 export default function Incidents() {
   const { profile } = useAuth()
@@ -74,7 +76,7 @@ function NewIncident({ open, onClose, onDone }: { open: boolean; onClose: () => 
   const { profile } = useAuth()
   const me = profile!
   const team = useTeam()
-  const types = me.role === 'assistant' ? ['student', 'technical'] : ['student', 'technical', 'misconduct']
+  const types = me.role === 'assistant' ? ['student', 'technical'] : ['student', 'technical', 'misconduct', 'supervisor']
   const [v, setV] = useState<any>({ type: 'student', severity: 'medium', blocked_work: false })
   const [files, setFiles] = useState<File[]>([])
   const [err, setErr] = useState<string | null>(null)
@@ -106,10 +108,10 @@ function NewIncident({ open, onClose, onDone }: { open: boolean; onClose: () => 
   return (
     <Modal open={open} onClose={onClose} title="New report">
       <form className="space-y-3" onSubmit={submit}>
-        <Field label="Type"><select className="input" value={v.type} onChange={(e) => set('type', e.target.value)}>{types.map((t) => <option key={t} value={t}>{TYPES[t]}</option>)}</select></Field>
-        {v.type === 'misconduct' && <Field label="Assistant"><select className="input" required value={v.subject_assistant_id ?? ''} onChange={(e) => set('subject_assistant_id', e.target.value)}><option value="" />{team.data?.filter((p) => p.role === 'assistant' && p.active).map((p) => <option key={p.id} value={p.id}>{p.full_name}</option>)}</select></Field>}
+        <Field label="Type"><select className="input" value={v.type} onChange={(e) => setV({ ...v, type: e.target.value, subject_assistant_id: null, category: null })}>{types.map((t) => <option key={t} value={t}>{TYPES[t]}</option>)}</select></Field>
+        {(v.type === 'misconduct' || v.type === 'supervisor') && <Field label={v.type === 'supervisor' ? 'Supervisor' : 'Assistant'}><select className="input" required value={v.subject_assistant_id ?? ''} onChange={(e) => set('subject_assistant_id', e.target.value)}><option value="" />{team.data?.filter((p) => p.role === (v.type === 'supervisor' ? 'supervisor' : 'assistant') && p.active && p.id !== me.id).map((p) => <option key={p.id} value={p.id}>{p.full_name}</option>)}</select></Field>}
         <Field label="Title"><input className="input" required value={v.title ?? ''} onChange={(e) => set('title', e.target.value)} /></Field>
-        {v.type !== 'technical' && <Field label="Category"><select className="input" value={v.category ?? ''} onChange={(e) => set('category', e.target.value)}><option value="" />{(v.type === 'student' ? STUDENT_CATS : MISCONDUCT_CATS).map((c) => <option key={c}>{c}</option>)}</select></Field>}
+        {v.type !== 'technical' && <Field label="Category"><select className="input" value={v.category ?? ''} onChange={(e) => set('category', e.target.value)}><option value="" />{catsFor(v.type).map((c) => <option key={c}>{c}</option>)}</select></Field>}
         <Field label="Description"><textarea className="input" rows={4} required value={v.description ?? ''} onChange={(e) => set('description', e.target.value)} /></Field>
         <div className="grid grid-cols-2 gap-3">
           <Field label="When did it happen?"><input className="input" type="datetime-local" value={v.occurred_at ?? ''} onChange={(e) => set('occurred_at', e.target.value)} /></Field>
@@ -117,7 +119,7 @@ function NewIncident({ open, onClose, onDone }: { open: boolean; onClose: () => 
           <Field label="Severity"><select className="input" value={v.severity} onChange={(e) => set('severity', e.target.value)}>{['low', 'medium', 'high', 'critical'].map((s) => <option key={s}>{s}</option>)}</select></Field>
           {v.type === 'technical' && <label className="flex items-center gap-2 text-sm mt-6"><input type="checkbox" checked={v.blocked_work} onChange={(e) => set('blocked_work', e.target.checked)} /> It stopped me from working</label>}
         </div>
-        {v.type === 'misconduct' && <Field label="Recommended action"><input className="input" value={v.recommended_action ?? ''} onChange={(e) => set('recommended_action', e.target.value)} /></Field>}
+        {(v.type === 'misconduct' || v.type === 'supervisor') && <Field label="Recommended action"><input className="input" value={v.recommended_action ?? ''} onChange={(e) => set('recommended_action', e.target.value)} /></Field>}
         <Field label="Screenshots / videos" hint="Max 50 MB per file. Hide students' personal data before uploading.">
           <input className="input" type="file" multiple accept="image/*,video/*" onChange={(e) => setFiles(Array.from(e.target.files ?? []))} />
         </Field>
@@ -159,7 +161,7 @@ function IncidentDetail({ incident, people, onClose, onSaved }: { incident: any;
         if (error) setErr(error.message); else onSaved()
       }}>
         <Field label="Title"><input className="input" required value={editing.title} onChange={(e) => setEditing({ ...editing, title: e.target.value })} /></Field>
-        {incident.type !== 'technical' && <Field label="Category"><select className="input" value={editing.category ?? ''} onChange={(e) => setEditing({ ...editing, category: e.target.value })}><option value="" />{(incident.type === 'student' ? STUDENT_CATS : MISCONDUCT_CATS).map((c) => <option key={c}>{c}</option>)}</select></Field>}
+        {incident.type !== 'technical' && <Field label="Category"><select className="input" value={editing.category ?? ''} onChange={(e) => setEditing({ ...editing, category: e.target.value })}><option value="" />{catsFor(incident.type).map((c) => <option key={c}>{c}</option>)}</select></Field>}
         <Field label="Description"><textarea className="input" rows={4} required value={editing.description} onChange={(e) => setEditing({ ...editing, description: e.target.value })} /></Field>
         <div className="grid grid-cols-2 gap-3">
           <Field label="Chat ID / reference"><input className="input" value={editing.chat_ref ?? ''} onChange={(e) => setEditing({ ...editing, chat_ref: e.target.value })} /></Field>
@@ -179,7 +181,7 @@ function IncidentDetail({ incident, people, onClose, onSaved }: { incident: any;
         <div className="grid grid-cols-2 gap-2 text-slate-500">
           <div>Reported by: <b className="text-slate-700">{people[incident.reported_by]?.full_name}</b></div>
           <div>Happened: {fmtDateTime(incident.occurred_at)}</div>
-          {incident.subject_assistant_id && <div>Assistant: <b className="text-slate-700">{people[incident.subject_assistant_id]?.full_name}</b></div>}
+          {incident.subject_assistant_id && <div>{incident.type === 'supervisor' ? 'Supervisor' : 'Assistant'}: <b className="text-slate-700">{people[incident.subject_assistant_id]?.full_name}</b></div>}
           {incident.chat_ref && <div>Chat: {incident.chat_ref}</div>}
           <div>Submitted: {fmtDateTime(incident.created_at)}</div>
           <div>Updated: {fmtDateTime(incident.updated_at)}</div>
