@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { Fragment, useState } from 'react'
 import { FileText, RefreshCw } from 'lucide-react'
 import { supabase } from '../../lib/supabase'
 import { byId, useLoad, useTeam } from '../../lib/hooks'
@@ -312,11 +312,15 @@ function ShiftDetails({ s, people, interval, splitMap, onClose, onDelete }: { s:
       supabase.from('shift_assignments').select('assistant_id, supervisor_id').eq('work_date', s.work_date).eq('shift', s.shift),
       supabase.from('spot_checks').select('*').eq('supervisor_id', s.supervisor_id).gte('sent_at', dayStart).lte('sent_at', dayEnd).order('sent_at'),
       supabase.from('supervisor_shifts').select('*, supervisor_updates(*), supervision_records(*, chat_reviews(*))').eq('id', s.id).maybeSingle(),
-      supabase.from('supervisor_shifts').select('id, supervisor_id, cover_from, cover_to, final_submitted_at, supervision_records(assistant_id, chat_reviews(id))').eq('work_date', s.work_date).eq('shift', s.shift),
+      supabase.from('supervisor_shifts').select('id, supervisor_id, cover_from, cover_to, final_submitted_at, supervision_records(assistant_id, created_at, notes, chat_reviews(*))').eq('work_date', s.work_date).eq('shift', s.shift),
     ])
     return { sched: sched.data ?? [], att: att.data ?? [], reps: reps.data ?? [], live: live.data ?? [], asg: asg.data ?? [], spots: spots.data ?? [], s: fresh.data ?? s, team: teamQ.data ?? [] }
   }, [s.id])
   const sh = data?.s ?? s
+  const [openA, setOpenA] = useState<string | null>(null)
+  // Every chat reviewed for one assistant on this shift, by any supervisor on it (newest first).
+  const reviewsOf = (id: string) => (data?.team ?? []).flatMap((t: any) => t.supervision_records.filter((r: any) => r.assistant_id === id)
+    .flatMap((r: any) => r.chat_reviews.map((c: any) => ({ ...c, sup: t.supervisor_id, notes: r.notes })))).sort((a: any, b: any) => b.created_at.localeCompare(a.created_at))
   const isAsst = (id: string) => people[id]?.role === 'assistant'
   const onShift = data ? [...new Set([...data.sched.map((x: any) => x.user_id), ...data.att.map((x: any) => x.user_id)])].filter(isAsst) : []
   const taken = (id: string) => data?.asg.find((x: any) => x.assistant_id === id)?.supervisor_id
@@ -358,7 +362,7 @@ function ShiftDetails({ s, people, interval, splitMap, onClose, onDelete }: { s:
         </div>
 
         <div>
-          <h3 className="font-semibold mb-2">Assistants on this shift</h3>
+          <h3 className="font-semibold mb-2">Assistants on this shift <span className="font-normal text-xs text-slate-400">· tap a name to see their reviewed chats</span></h3>
           <div className="overflow-x-auto"><table className="tbl text-xs">
             <thead><tr><th>Assistant</th><th>Supervised by</th><th>Check-in</th><th>Resolved</th><th>Reviewed / resolved{split(sh) && <span className="font-normal normal-case"> (both supervisors)</span>}</th><th>Last review</th><th>Feedback read</th></tr></thead>
             <tbody>{onShift.map((id) => {
@@ -367,8 +371,10 @@ function ShiftDetails({ s, people, interval, splitMap, onClose, onDelete }: { s:
               const rs = recsFor(id), n = reviewedOf(id)
               const last = rs.map((r: any) => r.created_at).sort().pop()
               const t = taken(id)
-              return <tr key={id} className={mine.includes(id) ? '' : 'opacity-50'}>
-                <td className="font-medium whitespace-nowrap">{people[id]?.full_name}</td>
+              const open = openA === id
+              const rows = open ? reviewsOf(id) : []
+              return <Fragment key={id}><tr className={`${mine.includes(id) ? '' : 'opacity-50'} cursor-pointer hover:bg-slate-50 ${open ? 'bg-brand-50' : ''}`} onClick={() => setOpenA(open ? null : id)}>
+                <td className="font-medium whitespace-nowrap text-brand-700"><span className="inline-block w-3 text-slate-400">{open ? '▾' : '▸'}</span> <span className="underline decoration-dotted">{people[id]?.full_name}</span></td>
                 <td>{t ? (t === sh.supervisor_id ? <Badge tone="green">This supervisor</Badge> : people[t]?.full_name?.split(' ')[0]) : <span className="text-slate-400">not split</span>}</td>
                 <td>{a ? fmtTime(a.check_in_at) : <Badge tone="red">No</Badge>}</td>
                 <td>{(() => {
@@ -380,6 +386,18 @@ function ShiftDetails({ s, people, interval, splitMap, onClose, onDelete }: { s:
                 <td>{last ? fmtTime(last) : '—'}</td>
                 <td>{rs.length ? `${rs.filter((r: any) => r.acknowledged_at).length}/${rs.length}` : '—'}</td>
               </tr>
+              {open && <tr className="bg-brand-50/40"><td colSpan={7} className="!p-3">
+                {!rows.length ? <p className="text-slate-400">No chats reviewed for {people[id]?.full_name?.split(' ')[0]} on this shift.</p> : <>
+                  <div className="font-semibold mb-2">{people[id]?.full_name}: {rows.length} chat{rows.length > 1 ? 's' : ''} reviewed{split(sh) ? ' (both supervisors)' : ''}</div>
+                  <div className="overflow-x-auto"><table className="tbl text-xs bg-white rounded-lg">
+                    <thead><tr><th>Time</th><th>Supervisor</th><th>Student ID</th><th>Academic</th><th>Resolved</th><th>Accuracy</th><th>Clarity</th><th>Tone</th><th>Comment</th></tr></thead>
+                    <tbody>{rows.map((c: any) => <tr key={c.id}>
+                      <td>{fmtTime(c.created_at)}</td><td className="whitespace-nowrap">{people[c.sup]?.full_name?.split(' ')[0]}</td><td className="font-medium">{c.chat_ref}</td>
+                      <td>{c.is_academic == null ? '—' : c.is_academic ? 'Yes' : 'No'}</td><td>{c.resolved == null ? '—' : c.resolved ? 'Yes' : 'No'}</td>
+                      <td>{c.accuracy ?? '—'}</td><td>{c.clarity ?? '—'}</td><td>{c.tone ?? '—'}</td><td className="max-w-xs">{c.comment ?? ''}</td></tr>)}</tbody></table></div>
+                </>}
+              </td></tr>}
+              </Fragment>
             })}</tbody></table></div>
         </div>
 
