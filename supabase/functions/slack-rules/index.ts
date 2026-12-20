@@ -32,9 +32,8 @@ async function postRules(token: string, channel: string, lang: string, shift: 'm
   if (!r.ok) throw new Error('rules picture not found ' + r.status)
   const png = new Uint8Array(await r.arrayBuffer())
   const night = shift === 'night'
-  const text = l === 'en'
-    ? `:pushpin: *Shift rules* ${night ? ':crescent_moon: Good evening' : ':sunny: Good morning'} team! Please read the rules before you start, and check in on the app first: ${APP_URL}`
-    : `:pushpin: *Shift Rules* ${night ? ':crescent_moon: مساء الخير' : ':sunny: صباح الخير'} يا team! اقروا الـ rules قبل ما تبدأوا، واعملوا check-in على الـ app الأول: ${APP_URL}`
+  // the message is always in English (Arabic mixed with English is shown out of order in Slack)
+  const text = `:pushpin: *Shift rules* ${night ? ':crescent_moon: Good evening' : ':sunny: Good morning'} team! Please read the rules before you start, and check in on the app first: ${APP_URL}`
   const u = await slack(token, 'files.getUploadURLExternal', { filename: `shift-rules-${l}.png`, length: String(png.length) }, true)
   const up = await fetch(u.upload_url, { method: 'POST', body: png })
   if (!up.ok) throw new Error('upload failed ' + up.status)
