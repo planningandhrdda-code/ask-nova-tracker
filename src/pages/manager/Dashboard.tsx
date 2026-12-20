@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
-import { BellRing } from 'lucide-react'
+import { BellRing, RefreshCw } from 'lucide-react'
 import { usePending } from '../../lib/pending'
 import { supabase } from '../../lib/supabase'
 import { byId, useLoad, useTeam } from '../../lib/hooks'
@@ -13,7 +13,7 @@ export default function ManagerDashboard() {
   const cur = currentShift()
   const live = shiftLive()
   const [details, setDetails] = useState<string | null>(null)
-  const { data, loading } = useLoad(async () => {
+  const { data, loading, reload } = useLoad(async () => {
     const [sched, att, reps, sups, inc, settings, liveCounts, asg, chat, chatReads] = await Promise.all([
       supabase.from('schedule_entries').select('*').eq('work_date', cur.work_date).neq('shift', 'off'),
       supabase.from('attendance').select('*').eq('work_date', cur.work_date),
@@ -28,7 +28,7 @@ export default function ManagerDashboard() {
     ])
     return { sched: sched.data ?? [], att: att.data ?? [], reps: reps.data ?? [], sups: sups.data ?? [], inc: inc.data ?? [], settings: settings.data, live: liveCounts.data ?? [], asg: asg.data ?? [], chat: chat.data ?? [], chatReads: chatReads.data ?? [] }
   })
-  if (loading || team.loading || !data) return <Loading />
+  if (team.loading || !data) return <Loading />
 
   const assistants = (team.data ?? []).filter((p) => p.role === 'assistant' && p.active)
   const supervisors = (team.data ?? []).filter((p) => p.role === 'supervisor' && p.active)
@@ -65,7 +65,8 @@ export default function ManagerDashboard() {
 
   return (
     <>
-      <PageHeader title="Dashboard" subtitle={<>Current shift: {shiftBadge(cur.shift)} {fmtDate(cur.work_date)} {live ? <Badge tone="green">Live</Badge> : <Badge>Between shifts</Badge>}</>} />
+      <PageHeader title="Dashboard" subtitle={<>Current shift: {shiftBadge(cur.shift)} {fmtDate(cur.work_date)} {live ? <Badge tone="green">Live</Badge> : <Badge>Between shifts</Badge>}</>}
+        actions={<button className="btn-secondary" disabled={loading} onClick={() => reload()}><RefreshCw size={16} className={loading ? 'animate-spin' : ''} /> {loading ? 'Refreshing…' : 'Refresh'}</button>} />
       <PendingBanner />
       <div className="grid grid-cols-2 md:grid-cols-4 xl:grid-cols-6 gap-3 mb-6">
         <Stat label="Assistants" value={assistants.length} hint={`${assistants.filter((a) => a.category === 'online').length} online · ${assistants.filter((a) => a.category === 'on_ground').length} on-ground`} />
