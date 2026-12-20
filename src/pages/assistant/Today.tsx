@@ -34,6 +34,15 @@ export default function AssistantToday() {
   }, [workDate, shift])
 
 
+  // Open on the shift I'm actually scheduled for today (e.g. Night), not just the clock's guess.
+  const picked = useRef('')
+  useEffect(() => {
+    if (!data || data.att || picked.current === workDate) return
+    picked.current = workDate
+    const mine = data.sched.filter((x: any) => x.work_date === workDate && x.shift !== 'off').map((x: any) => x.shift)
+    if (mine.length === 1 && mine[0] !== shift) setShift(mine[0])
+  }, [data, workDate, shift])
+
   async function run(fn: () => PromiseLike<{ error: any }>, msg: string) {
     setErr(null); setOk(null)
     const { error } = await fn()
@@ -71,7 +80,19 @@ export default function AssistantToday() {
             </select>
           </div>}>
           {!data.att ? (
-            <button className="btn-primary w-full py-3" onClick={() => run(() => supabase.from('attendance').insert({ user_id: me.id, work_date: workDate, shift }), 'Checked in. Have a great shift!')}>
+            <button className="btn-primary w-full py-3" onClick={() => {
+              // Guard against checking in to the wrong shift (e.g. the page was opened before 7 PM and still shows Morning).
+              const mine = data.sched.filter((x: any) => x.work_date === workDate && x.shift !== 'off').map((x: any) => x.shift)
+              const now = currentShift()
+              const better = mine.length && !mine.includes(shift) ? mine[0] : !mine.length && now.work_date === workDate && now.shift !== shift ? now.shift : null
+              if (better) {
+                const label = (x: string) => x[0].toUpperCase() + x.slice(1)
+                if (!window.confirm(`${mine.length ? 'Your schedule today is' : 'The current shift is'} ${label(better)}, not ${label(shift)}.\n\nCheck in for ${label(better)}?`)) return
+                setShift(better)
+                return run(() => supabase.from('attendance').insert({ user_id: me.id, work_date: workDate, shift: better }), 'Checked in. Have a great shift!')
+              }
+              run(() => supabase.from('attendance').insert({ user_id: me.id, work_date: workDate, shift }), 'Checked in. Have a great shift!')
+            }}>
               <LogIn size={18} /> Check in now
             </button>
           ) : (
