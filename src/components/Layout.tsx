@@ -177,6 +177,7 @@ export async function hardRefresh(build?: string) {
 }
 
 // Tells people to refresh when a newer version has been published, so nobody keeps using an old copy from the browser cache.
+// Checked every 3 minutes and whenever the app comes back to the screen.
 function useNewVersion() {
   const [stale, setStale] = useState('')
   useEffect(() => {
