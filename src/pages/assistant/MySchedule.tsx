@@ -168,72 +168,73 @@ export default function MySchedule() {
       <Card title="My change requests" className="mt-6">
         {!data.requests.length ? <p className="text-sm text-slate-400">None.</p> : (
           <div className="overflow-x-auto"><table className="tbl"><thead><tr><th>Date</th><th>From</th><th>To</th><th>Reason</th><th>Status</th></tr></thead>
-            <tbody>{data.requests.map((r: any) => <tr key={r.id}><td>{fmtDate(r.work_date)}{r.swap_date && <div className="text-xs text-brand-700">⇄ swap with {fmtDate(r.swap_date)}</div>}</td><td>{shiftBadge(r.from_shift)}</td><td>{shiftBadge(r.to_shift)}</td><td>{r.reason}</td>
+            <tbody>{data.requests.map((r: any) => <tr key={r.id}><td>{fmtDate(r.work_date)}{r.swap_date && r.swap_date !== r.work_date && <div className="text-xs text-brand-700">⇄ to {fmtDate(r.swap_date)}</div>}</td><td>{shiftBadge(r.from_shift)}</td><td>{shiftBadge(r.to_shift)}</td><td>{r.reason}</td>
               <td><Badge tone={r.status === 'approved' ? 'green' : r.status === 'rejected' ? 'red' : 'amber'}>{r.status}</Badge></td></tr>)}</tbody></table></div>
         )}
       </Card>
-      <ChangeRequest req={req} onClose={() => setReq(null)} onDone={() => { setReq(null); reload(); setMsg('Request sent to the manager.') }} userId={me.id} />
+      <ChangeRequest req={req} onClose={() => setReq(null)} onDone={() => { setReq(null); reload(); setMsg('Request sent to the manager.') }} userId={me.id} nightChoice={!isSup && !office} />
     </>
   )
 }
 
-function ChangeRequest({ req, onClose, onDone, userId }: { req: { date: string; from: string } | null; onClose: () => void; onDone: () => void; userId: string }) {
-  const [mode, setMode] = useState<'change' | 'swap'>('change')
-  const [to, setTo] = useState('off')
-  const [other, setOther] = useState('')
-  const [otherShift, setOtherShift] = useState<string | null>(null)
+function ChangeRequest({ req, onClose, onDone, userId, nightChoice }: { req: { date: string; from: string } | null; onClose: () => void; onDone: () => void; userId: string; nightChoice: boolean }) {
+  const [day, setDay] = useState('')
+  const [to, setTo] = useState('')
   const [reason, setReason] = useState('')
   const [err, setErr] = useState<string | null>(null)
-  useEffect(() => { if (req) { setMode('change'); setTo(req.from === 'off' ? 'morning' : 'off'); setOther(''); setOtherShift(null); setReason(''); setErr(null) } }, [req])
-  // Days the shift can be swapped with: from today to the end of next week
-  const swapDays = req ? Array.from({ length: 21 }, (_, i) => addDays(todayCairo(), i)).filter((d) => d !== req.date && d <= addDays(weekStart(todayCairo()), 13)) : []
+  const [busy, setBusy] = useState(false)
+  const [cur, setCur] = useState<Record<string, string[]>>({})
+  // Days to choose from: today to the end of next week (the request's own day included)
+  const days = req ? Array.from({ length: 21 }, (_, i) => addDays(todayCairo(), i)).filter((d) => d <= addDays(weekStart(todayCairo()), 13)) : []
   useEffect(() => {
-    if (!other) { setOtherShift(null); return }
-    supabase.from('schedule_entries').select('shift').eq('user_id', userId).eq('work_date', other).then(({ data }) => {
-      const sh = (data ?? []).map((x: any) => x.shift)
-      setOtherShift(sh.includes('morning') && sh.includes('night') ? 'both' : sh.find((x: string) => x !== 'off') ?? 'off')
+    if (!req) return
+    setDay(req.date); setTo(''); setReason(''); setErr(null)
+    supabase.from('schedule_entries').select('work_date, shift').eq('user_id', userId).gte('work_date', todayCairo()).lte('work_date', addDays(weekStart(todayCairo()), 13)).then(({ data }) => {
+      const m: Record<string, string[]> = {}
+      for (const x of data ?? []) (m[x.work_date] ??= []).push(x.shift)
+      setCur(m)
     })
-  }, [other, userId])
-  const sameShift = mode === 'swap' && otherShift != null && otherShift === req?.from
-  const label = (x: string | null) => x === 'both' ? <><Badge tone="amber">Morning</Badge> <Badge tone="blue">Night</Badge></> : shiftBadge(x ?? 'off')
+  }, [req, userId])
+  const cap = (x: string) => x[0].toUpperCase() + x.slice(1)
+  const shiftsOf = (d: string) => (cur[d] ?? []).filter((x) => x !== 'off')
+  const dayLabel = (d: string) => `${fmtDate(d)} · ${shiftsOf(d).map((x) => x[0].toUpperCase() + x.slice(1)).join(' + ') || 'Off'}`
+  const fromLabel = req ? (req.from === 'off' ? 'Off' : req.from[0].toUpperCase() + req.from.slice(1)) : ''
+  // Shift choices on the chosen day
+  const opts: { v: string; label: string }[] = [
+    { v: 'morning', label: 'Morning' },
+    ...(nightChoice ? [{ v: 'night|03:00', label: 'Night (until 3 AM)' }, { v: 'night|01:00', label: 'Night (until 1 AM)' }] : [{ v: 'night|03:00', label: 'Night' }]),
+    ...(day === req?.date && req?.from !== 'off' ? [{ v: 'off', label: 'Off (day off)' }] : []),
+  ]
+  const toShift = to.split('|')[0]
+  const taken = (v: string) => { const sh = v.split('|')[0]; return sh !== 'off' && shiftsOf(day).includes(sh) }
   return (
     <Modal open={!!req} onClose={onClose} title={`Change request · ${req ? fmtDate(req.date) : ''}`}>
       <form className="space-y-3" onSubmit={async (e) => {
         e.preventDefault(); setErr(null)
-        if (mode === 'swap') {
-          if (!other || otherShift == null) return setErr('Choose the day to swap with.')
-          if (sameShift) return setErr('Both days have the same shift, so swapping changes nothing.')
-          const toShift = otherShift === 'both' ? 'night' : otherShift
-          const fromShift = req!.from
-          const { error } = await supabase.from('schedule_change_requests').insert({ user_id: userId, work_date: req!.date, from_shift: fromShift, to_shift: toShift, swap_date: other, swap_from_shift: toShift, reason })
-          if (error) setErr(error.message); else onDone()
-          return
-        }
-        const { error } = await supabase.from('schedule_change_requests').insert({ user_id: userId, work_date: req!.date, from_shift: req!.from, to_shift: to, reason })
+        if (!day || !to) return setErr('Choose the day and the shift.')
+        setBusy(true)
+        const { error } = await supabase.from('schedule_change_requests').insert({ user_id: userId, work_date: req!.date, from_shift: req!.from, to_shift: toShift, swap_date: day, to_end_time: toShift === 'night' ? to.split('|')[1] : null, reason })
+        setBusy(false)
         if (error) setErr(error.message); else onDone()
       }}>
-        <div className="flex gap-2">
-          <button type="button" className={`btn-secondary flex-1 ${mode === 'change' ? '!border-brand-500 !bg-brand-50 !text-brand-700' : ''}`} onClick={() => setMode('change')}>Change this day</button>
-          <button type="button" className={`btn-secondary flex-1 ${mode === 'swap' ? '!border-brand-500 !bg-brand-50 !text-brand-700' : ''}`} onClick={() => setMode('swap')}>Swap with another day</button>
-        </div>
-        <p className="text-sm text-slate-500">{req ? fmtDate(req.date) : ''} now: {req ? shiftBadge(req.from) : null}</p>
-        {mode === 'change' ? (
-          <Field label="Change to"><select className="input" value={to} onChange={(e) => setTo(e.target.value)}>{['off', 'morning', 'night'].filter((x) => x !== req?.from).map((x) => <option key={x} value={x}>{x[0].toUpperCase() + x.slice(1)}</option>)}</select></Field>
-        ) : (<>
-          <Field label="Swap with"><select className="input" required value={other} onChange={(e) => setOther(e.target.value)}>
-            <option value="">Choose a day…</option>{swapDays.map((d) => <option key={d} value={d}>{fmtDate(d)}</option>)}</select></Field>
-          {other && otherShift != null && (
-            <div className={`rounded-lg border p-3 text-sm ${sameShift ? 'border-rose-200 bg-rose-50 text-rose-700' : 'border-slate-200 bg-slate-50'}`}>
-              {sameShift ? 'Both days have the same shift, so swapping changes nothing.' : <>
-                <div className="flex flex-wrap items-center gap-1">{fmtDate(req!.date)}: {label(req!.from)} → {label(otherShift)}</div>
-                <div className="flex flex-wrap items-center gap-1 mt-1">{fmtDate(other)}: {label(otherShift)} → {label(req!.from)}</div>
-                <p className="text-xs text-slate-500 mt-2">The two days change places after the manager approves (same times).</p></>}
-            </div>
-          )}
-        </>)}
+        <p className="text-sm text-slate-600">Your shift now: <b>{req ? fmtDate(req.date) : ''}</b> {req ? shiftBadge(req.from) : null}</p>
+        <Field label="Swap with (day)"><select className="input" value={day} onChange={(e) => { setDay(e.target.value); setTo('') }}>
+          {days.map((d) => <option key={d} value={d}>{dayLabel(d)}{d === req?.date ? ' (same day)' : ''}</option>)}</select></Field>
+        <Field label="Shift"><select className="input" required value={to} onChange={(e) => setTo(e.target.value)}>
+          <option value="">Choose a shift…</option>
+          {opts.map((o) => <option key={o.v} value={o.v} disabled={taken(o.v)}>{o.label}{taken(o.v) ? ' (already yours)' : ''}</option>)}</select></Field>
+        {day && to && req && (
+          <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm space-y-1">
+            {day === req.date
+              ? <div>{fmtDate(day)}: <b>{fromLabel}</b> → <b>{opts.find((o) => o.v === to)?.label}</b></div>
+              : <>{req.from !== 'off' && <div>{fmtDate(req.date)}: <b>{fromLabel}</b> → <b>Off</b></div>}
+                <div>{fmtDate(day)}: <b>{shiftsOf(day).length ? shiftsOf(day).map(cap).join(' + ') : 'Off'}</b> → <b>{[...shiftsOf(day).map(cap), opts.find((o) => o.v === to)?.label].join(' + ')}</b></div></>}
+            <p className="text-xs text-slate-500">All your other days stay the same. It changes after the manager approves.</p>
+          </div>
+        )}
         <Field label="Reason"><textarea className="input" required value={reason} onChange={(e) => setReason(e.target.value)} /></Field>
         <ErrorBox error={err} />
-        <button className="btn-primary" disabled={sameShift}>Send request</button>
+        <button className="btn-primary" disabled={busy}>Send request</button>
       </form>
     </Modal>
   )
