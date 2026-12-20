@@ -15,7 +15,7 @@ export default function MyWeek() {
   const isSup = me.role === 'supervisor'
   const team = useTeam()
   const people = byId(team.data)
-  const [which, setWhich] = useState<'next' | 'this'>('next')
+  const [which, setWhich] = useState<'next' | 'this'>('this')
   const [hidden, setHidden] = useState(localStorage.getItem('myweek-hidden') === '1')
   const toggle = () => { localStorage.setItem('myweek-hidden', hidden ? '0' : '1'); setHidden(!hidden) }
   const start = addDays(weekStart(todayCairo()), which === 'next' ? 7 : 0)
