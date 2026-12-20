@@ -167,7 +167,11 @@ function Room({ workDate, shift, sup, me, people }: { workDate: string; shift: s
           const mine = m.sender_id === me.id
           const fromSup = m.sender_id === sup
           const q = m.reply_to ? byMsg[m.reply_to] : null
-          const seenBy = reads.filter((r) => r.user_id !== m.sender_id && new Date(r.read_at) >= new Date(m.created_at))
+          // Seen = opened the chat after this message, or wrote something after it (covers people on an older app version).
+          const seenMap = new Map<string, string>()
+          for (const r of reads) if (r.user_id !== m.sender_id && new Date(r.read_at) >= new Date(m.created_at)) seenMap.set(r.user_id, r.read_at)
+          for (const x of msgs) if (x.sender_id !== m.sender_id && x.created_at > m.created_at && !seenMap.has(x.sender_id)) seenMap.set(x.sender_id, x.created_at)
+          const seenBy = [...seenMap].map(([user_id, read_at]) => ({ user_id, read_at }))
           const actions = <><div className={`mt-1 flex flex-wrap items-center gap-3 text-[11px] ${mine ? 'justify-end' : ''}`}>
             <button className={`flex items-center gap-0.5 ${seenBy.length ? 'text-emerald-700 font-semibold' : 'text-slate-400'}`} onClick={() => setSeenOpen(seenOpen === m.id ? null : m.id)}><Eye size={12} /> {seenBy.length}</button>
             <button className="text-slate-500 hover:text-brand-700 flex items-center gap-0.5" onClick={() => setReplyTo(m)}><Reply size={12} /> Reply</button>
