@@ -107,6 +107,15 @@ function Options() {
             <Field label="After the night shift"><input className="input" type="time" value={String(data.stars_night_time).slice(0, 5)} onChange={(e) => set('stars_night_time', e.target.value)} /></Field>
           </div>
         </div>
+        <div className="rounded-lg border border-violet-200 bg-violet-50 p-3 space-y-3">
+          <label className="flex items-center gap-2 text-sm font-semibold"><input type="checkbox" checked={data.rules_enabled} onChange={(e) => set('rules_enabled', e.target.checked)} />"Shift rules" picture at the start of each shift</label>
+          <div className="grid md:grid-cols-3 gap-4">
+            <Field label="Version"><select className="input" value={data.rules_lang} onChange={(e) => set('rules_lang', e.target.value)}><option value="mix">Mixed (Arabic + English terms)</option><option value="en">English</option></select></Field>
+            <Field label="Morning shift post"><input className="input" type="time" value={String(data.rules_morning_time).slice(0, 5)} onChange={(e) => set('rules_morning_time', e.target.value)} /></Field>
+            <Field label="Night shift post"><input className="input" type="time" value={String(data.rules_night_time).slice(0, 5)} onChange={(e) => set('rules_night_time', e.target.value)} /></Field>
+          </div>
+          <div className="flex gap-3 text-xs"><a className="text-violet-700 underline" href={`${import.meta.env.BASE_URL}slack/shift-rules-mix.png`} target="_blank" rel="noreferrer">See Mixed version</a><a className="text-violet-700 underline" href={`${import.meta.env.BASE_URL}slack/shift-rules-en.png`} target="_blank" rel="noreferrer">See English version</a></div>
+        </div>
         <div className="grid md:grid-cols-3 gap-4">{NUMS.map(([k, l, hint]) => <Field key={k} label={l} hint={hint}><input className="input" type="number" min={1} value={data[k]} onChange={(e) => set(k, Number(e.target.value))} /></Field>)}</div>
         <div className="grid sm:grid-cols-2 gap-2">{TOGGLES.map(([k, l]) => <label key={k} className="flex items-center gap-2 text-sm"><input type="checkbox" checked={data[k]} onChange={(e) => set(k, e.target.checked)} />{l}</label>)}</div>
         <Field label="Channel ID" hint="Default is #supportteam-announcement."><input className="input !w-60" value={data.channel_id} onChange={(e) => set('channel_id', e.target.value.trim())} /></Field>
@@ -194,7 +203,7 @@ function People() {
   )
 }
 
-const KIND: Record<string, string> = { channel: 'Channel picture', stars: 'Shift stars', before: 'Before shift', late: 'Late check-in', idle: 'Nothing logged' }
+const KIND: Record<string, string> = { channel: 'Channel picture', stars: 'Shift stars', rules: 'Shift rules', before: 'Before shift', late: 'Late check-in', idle: 'Nothing logged' }
 function SentLog() {
   const { data, loading, reload } = useLoad(async () => (await supabase.from('slack_sent').select('key, kind, sent_at, ok, error, profiles(full_name)').order('sent_at', { ascending: false }).limit(60)).data ?? [])
   return (
