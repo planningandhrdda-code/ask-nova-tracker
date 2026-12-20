@@ -3,10 +3,11 @@ import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import {
   LayoutDashboard, CalendarDays, ClipboardList, AlertTriangle, Users, BarChart3, ShieldCheck, BookOpen,
   Bell, LogOut, Menu, FileText, Inbox, Settings, Star, Clock, History, LifeBuoy, KeyRound, UserCog, Scale, Paperclip,
-  CalendarCheck,
+  CalendarCheck, MessagesSquare, X,
 } from 'lucide-react'
 import { useAuth } from '../lib/auth'
 import { usePending } from '../lib/pending'
+import { useShiftChatAlerts } from '../lib/shiftChat'
 import { supabase } from '../lib/supabase'
 
 type Tab = { to: string; label: string }
@@ -14,6 +15,7 @@ type Item = { to: string; label: string; icon: any; group?: Tab[] }
 const NAV: Record<string, Item[]> = {
   assistant: [
     { to: '/', label: 'Today', icon: LayoutDashboard },
+    { to: '/shift-chat', label: 'Shift chat', icon: MessagesSquare },
     { to: '/my-schedule', label: 'My Schedule', icon: CalendarDays },
     { to: '/final-schedule', label: 'Final Schedule', icon: CalendarCheck },
     { to: '/my-reports', label: 'My Reports', icon: ClipboardList },
@@ -25,6 +27,7 @@ const NAV: Record<string, Item[]> = {
   ],
   supervisor: [
     { to: '/', label: 'My Shift', icon: Clock },
+    { to: '/shift-chat', label: 'Shift chat', icon: MessagesSquare },
     { to: '/my-schedule', label: 'My Schedule', icon: CalendarDays },
     { to: '/team-schedule', label: 'Team Schedule', icon: Users },
     { to: '/discussions', label: 'Lesson Discussions', icon: BookOpen },
@@ -39,6 +42,7 @@ const NAV: Record<string, Item[]> = {
     { to: '/', label: 'Dashboard', icon: LayoutDashboard },
     { to: '/team-schedule', label: 'Team Schedule', icon: CalendarDays },
     { to: '/supervisors', label: 'Supervision', icon: ShieldCheck },
+    { to: '/shift-chat', label: 'Shift chats', icon: MessagesSquare },
     { to: '/analytics', label: 'Productivity', icon: BarChart3 },
     { to: '/incidents', label: 'Incidents & Requests', icon: Inbox, group: [
       { to: '/incidents', label: 'Incidents' }, { to: '/requests', label: 'Schedule & Corrections' }, { to: '/help-requests', label: 'Assistants Requests' }] },
@@ -74,6 +78,7 @@ export default function Layout() {
 
   const newVersion = useNewVersion()
   const pending = usePending(profile?.role === 'manager')
+  const chat = useShiftChatAlerts(profile ? { id: profile.id, role: profile.role } : null, loc.pathname === '/shift-chat')
   if (!profile) return null
   const items = NAV[profile.role]
   // Grouped pages (manager): one menu item, and tabs on top of the page.
@@ -95,6 +100,7 @@ export default function Layout() {
             <NavLink key={i.to} to={i.to} end={i.to === '/'} onClick={() => setOpen(false)}
               className={({ isActive }) => `flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium ${isActive || inGroup(i) ? 'bg-brand-50 text-brand-700' : 'text-slate-600 hover:bg-slate-50'}`}>
               <i.icon size={18} /> {i.label}
+              {i.to === '/shift-chat' && chat.unread > 0 && <span className="ml-auto rounded-full bg-rose-600 px-1.5 text-[11px] font-bold text-white">{chat.unread}</span>}
               {i.to === '/incidents' && profile.role === 'manager' && pending.total > 0 && <span className="ml-auto rounded-full bg-rose-600 px-1.5 text-[11px] font-bold text-white">{pending.total}</span>}
             </NavLink>
           ))}
@@ -117,7 +123,7 @@ export default function Layout() {
           </div>
         )}
         <header className="print:hidden sticky top-0 z-20 h-16 bg-white/80 backdrop-blur border-b border-slate-200 flex items-center justify-between px-4 lg:px-8">
-          <button className="lg:hidden text-slate-600" onClick={() => setOpen(true)}><Menu /></button>
+          <button className="lg:hidden relative text-slate-600" onClick={() => setOpen(true)}><Menu />{chat.unread > 0 && <span className="absolute -top-1 -right-1.5 h-2.5 w-2.5 rounded-full bg-rose-600" />}</button>
           <div className="text-sm text-slate-500 hidden sm:block">
             {new Date().toLocaleDateString('en-GB', { timeZone: 'Africa/Cairo', weekday: 'long', day: 'numeric', month: 'long' })} · Cairo time
           </div>
@@ -126,6 +132,19 @@ export default function Layout() {
             {unread > 0 && <span className="absolute -top-1.5 -right-2 bg-rose-600 text-white text-[10px] font-bold rounded-full px-1.5">{unread}</span>}
           </NavLink>
         </header>
+        {chat.toast && loc.pathname !== '/shift-chat' && (
+          <div className="print:hidden sticky top-16 z-20 px-3 pt-2">
+            <div className={`mx-auto flex max-w-xl items-center gap-3 rounded-xl px-4 py-3 shadow-lg ${chat.toast.is_announcement ? 'bg-amber-400 text-slate-900' : 'bg-slate-900 text-white'}`}>
+              <MessagesSquare size={20} className="shrink-0" />
+              <button className="min-w-0 flex-1 text-left text-sm" onClick={() => { chat.dismiss(); nav('/shift-chat') }}>
+                <div className="font-semibold">{chat.toast.is_announcement ? '📢 New announcement' : 'New message in shift chat'}</div>
+                <div className="truncate opacity-80">{chat.toast.kind === 'photo' ? '📷 Photo' : chat.toast.kind === 'voice' ? '🎤 Voice note' : chat.toast.body}</div>
+              </button>
+              <button className="rounded-md bg-white/20 px-3 py-1 text-xs font-semibold" onClick={() => { chat.dismiss(); nav('/shift-chat') }}>Open</button>
+              <button onClick={chat.dismiss}><X size={16} /></button>
+            </div>
+          </div>
+        )}
         <main className="p-4 lg:p-8 max-w-7xl">
           {group && <div className="print:hidden mb-5 flex flex-wrap gap-1 rounded-xl bg-slate-100 p-1 w-fit max-w-full">
             {group.map((t) => { const n = ({ '/incidents': pending.incidents, '/requests': pending.schedule + pending.corrections, '/help-requests': pending.help } as Record<string, number>)[t.to] ?? 0
@@ -133,7 +152,7 @@ export default function Layout() {
           </div>}
           <Outlet />
         </main>
-        {profile.role !== 'manager' && (
+        {profile.role !== 'manager' && loc.pathname !== '/shift-chat' && (
           <NavLink to="/help" className="print:hidden fixed bottom-5 right-5 z-30 flex items-center gap-2 rounded-full bg-brand-600 px-4 py-3 text-sm font-semibold text-white shadow-lg hover:bg-brand-700">
             <LifeBuoy size={18} /> Manager help
           </NavLink>

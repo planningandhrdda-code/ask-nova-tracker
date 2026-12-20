@@ -1,0 +1,4 @@
+-- Applied 2026-12-20 via MCP (user request): one chat per supervisor per shift (supervisor + the assistants they cover).
+-- See MCP migration 0035_shift_chat_per_supervisor: adds shift_chat_messages.supervisor_id, functions shift_supervisors,
+-- in_sup_chat (assistant on shift and taken by SUP / not taken / taken by a finished supervisor), my_shift_chats,
+-- policies use in_sup_chat, shift_chat_seen limited to the chat's supervisor.

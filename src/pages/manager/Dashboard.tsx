@@ -14,7 +14,7 @@ export default function ManagerDashboard() {
   const live = shiftLive()
   const [details, setDetails] = useState<string | null>(null)
   const { data, loading } = useLoad(async () => {
-    const [sched, att, reps, sups, inc, settings, liveCounts, asg] = await Promise.all([
+    const [sched, att, reps, sups, inc, settings, liveCounts, asg, chat] = await Promise.all([
       supabase.from('schedule_entries').select('*').eq('work_date', cur.work_date).neq('shift', 'off'),
       supabase.from('attendance').select('*').eq('work_date', cur.work_date),
       supabase.from('assistant_daily_reports').select('*').eq('work_date', cur.work_date),
@@ -23,8 +23,9 @@ export default function ManagerDashboard() {
       supabase.from('app_settings').select('*').single(),
       supabase.from('live_counts').select('*').eq('work_date', cur.work_date),
       supabase.from('shift_assignments').select('assistant_id, supervisor_id').eq('work_date', cur.work_date).eq('shift', cur.shift),
+      supabase.from('shift_chat_messages').select('supervisor_id, sender_id, kind, body, is_announcement, seen_at, created_at').eq('work_date', cur.work_date).eq('shift', cur.shift).order('created_at').limit(3000),
     ])
-    return { sched: sched.data ?? [], att: att.data ?? [], reps: reps.data ?? [], sups: sups.data ?? [], inc: inc.data ?? [], settings: settings.data, live: liveCounts.data ?? [], asg: asg.data ?? [] }
+    return { sched: sched.data ?? [], att: att.data ?? [], reps: reps.data ?? [], sups: sups.data ?? [], inc: inc.data ?? [], settings: settings.data, live: liveCounts.data ?? [], asg: asg.data ?? [], chat: chat.data ?? [] }
   })
   if (loading || team.loading || !data) return <Loading />
 
@@ -126,6 +127,25 @@ export default function ManagerDashboard() {
             })}</ul>
           )}
           <Link to="/supervisors" className="text-sm text-brand-700 underline mt-4 inline-block">Supervision details & spot checks →</Link>
+        </Card>
+
+        <Card title="Shift chats" actions={<Link to="/shift-chat" className="text-sm text-brand-700 underline">Open</Link>}>
+          {(() => {
+            const bySup: Record<string, any[]> = {}
+            for (const m of data.chat) (bySup[m.supervisor_id] ??= []).push(m)
+            const ids = [...new Set([...activeSups.map((s: any) => s.supervisor_id), ...Object.keys(bySup)])]
+            if (!ids.length) return <Empty>No shift chats on this shift yet.</Empty>
+            return <ul className="space-y-3">{ids.map((id) => {
+              const ms = bySup[id] ?? []
+              const last = ms[ms.length - 1]
+              const fromAsst = ms.filter((m: any) => m.sender_id !== id)
+              const unseen = fromAsst.filter((m: any) => !m.seen_at).length
+              return <li key={id}><Link to="/shift-chat" className="block rounded-lg border border-slate-200 p-3 text-sm hover:bg-slate-50">
+                <div className="flex justify-between gap-2"><span className="font-medium">{people[id]?.full_name}</span><span className="text-xs text-slate-500">{ms.length} messages{unseen ? <> · <span className="font-semibold text-amber-600">{unseen} not seen</span></> : ''}</span></div>
+                <div className="mt-1 truncate text-xs text-slate-500">{last ? <>{last.is_announcement ? '📢 ' : ''}<b>{people[last.sender_id]?.full_name?.split(' ')[0]}:</b> {last.kind === 'photo' ? '📷 Photo' : last.kind === 'voice' ? '🎤 Voice note' : last.body} · {fmtTime(last.created_at)}</> : 'No messages yet'}</div>
+              </Link></li>
+            })}</ul>
+          })()}
         </Card>
 
         <Card title="Needs attention" className="xl:col-span-3">
