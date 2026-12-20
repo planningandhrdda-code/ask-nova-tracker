@@ -34,9 +34,11 @@ export default function MonthlyReport() {
           <div className="text-sm tracking-widest text-brand-700 font-semibold">ASK NOVA · DAIF ACADEMY</div>
           <h1 className="text-4xl font-bold mt-2">Academic Team Report</h1>
           <div className="text-xl text-slate-500 mt-1">{label}</div>
-          <div className="grid grid-cols-3 gap-4 mt-8 max-w-xl mx-auto">
+          <div className="grid grid-cols-3 md:grid-cols-5 print:grid-cols-5 gap-x-4 gap-y-6 mt-8 max-w-3xl mx-auto">
             <div><div className="text-3xl font-bold">{assistants.length}</div><div className="text-xs text-slate-500">Assistants</div></div>
+            <div><div className="text-3xl font-bold">{sups.length}</div><div className="text-xs text-slate-500">Supervisors</div></div>
             <div><div className="text-3xl font-bold">{all.reduce((n, x) => n + x.s.responded, 0).toLocaleString()}</div><div className="text-xs text-slate-500">Resolved chats</div></div>
+            <div><div className="text-3xl font-bold">{data.revs.length.toLocaleString()}</div><div className="text-xs text-slate-500">Reviewed chats</div></div>
             <div><div className="text-3xl font-bold">{(() => { const r = all.map((x) => Number(x.s.studentRating)).filter((v) => v > 0); return r.length ? (r.reduce((a, b) => a + b, 0) / r.length).toFixed(2) : '—' })()}</div><div className="text-xs text-slate-500">Avg students' rating</div></div>
           </div>
         </section>
