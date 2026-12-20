@@ -19,6 +19,11 @@ export default function Requests() {
   if (loading || !data) return <Loading />
 
   async function decideSchedule(r: any, ok: boolean) {
+    if (ok && r.swap_date) {
+      const { error } = await supabase.rpc('apply_schedule_swap', { p_id: r.id })
+      if (error) window.alert(error.message)
+      pendingChanged(); reload(); return
+    }
     if (ok) {
       await supabase.from('schedule_entries').delete().eq('user_id', r.user_id).eq('work_date', r.work_date).eq('shift', r.from_shift)
       const cat = people[r.user_id]?.category
@@ -40,7 +45,7 @@ export default function Requests() {
       <Card title="Schedule change requests" className="mb-6">
         {!data.sched.length ? <Empty>None.</Empty> : (
           <div className="overflow-x-auto -m-5"><table className="tbl"><thead><tr><th>Sent</th><th>Name</th><th>Day</th><th>From</th><th>To</th><th>Reason</th><th>Status</th></tr></thead>
-            <tbody>{data.sched.map((r: any) => <tr key={r.id}><td>{fmtDateTime(r.created_at)}</td><td className="font-medium">{people[r.user_id]?.full_name}{people[r.user_id]?.role === 'supervisor' && <> <Badge tone="purple">Supervisor</Badge></>}</td><td>{fmtDate(r.work_date)}</td><td>{shiftBadge(r.from_shift)}</td><td>{shiftBadge(r.to_shift)}</td><td>{r.reason}</td>
+            <tbody>{data.sched.map((r: any) => <tr key={r.id}><td>{fmtDateTime(r.created_at)}</td><td className="font-medium">{people[r.user_id]?.full_name}{people[r.user_id]?.role === 'supervisor' && <> <Badge tone="purple">Supervisor</Badge></>}</td><td>{fmtDate(r.work_date)}{r.swap_date && <div className="text-xs font-medium text-brand-700">⇄ swap with {fmtDate(r.swap_date)}</div>}</td><td>{shiftBadge(r.from_shift)}</td><td>{shiftBadge(r.to_shift)}</td><td>{r.reason}</td>
               <td>{r.status === 'pending' ? <div className="flex gap-1"><button className="btn-primary !py-1 !px-2" onClick={() => decideSchedule(r, true)}>Approve</button><button className="btn-secondary !py-1 !px-2" onClick={() => decideSchedule(r, false)}>Reject</button></div> : <Badge tone={tone(r.status)}>{r.status}</Badge>}</td></tr>)}</tbody></table></div>
         )}
       </Card>
