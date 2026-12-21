@@ -60,7 +60,7 @@ export default function Lessons() {
                 </div>
                 <div className="min-w-0">
                   <div className="label">Discussion sessions</div>
-                  {isManager ? <PlanTable sessions={sessions} supervisors={supervisors} assistants={assistants} people={people} />
+                  {isManager ? <PlanTable sessions={sessions} supervisors={supervisors} assistants={assistants} views={l.lesson_views} />
                     : !sessions.length ? <p className="text-slate-400">Not scheduled yet. Press "Schedule discussion" to tell your group when it will be.</p>
                     : sessions.map((s: any) => <SessionBox key={s.id} s={s} people={people}
                         onLog={() => setEditing({ ...s, _group: myGroup })} onMove={() => setPlanFor({ lesson: l, session: s })}
@@ -239,29 +239,65 @@ const supName = (people: any, id: string) => people[id]?.full_name ?? '—'
 const overdue = (s: any) => s.status === 'scheduled' && new Date(s.held_at) < new Date()
 
 // Manager: for one lesson, when each supervisor will hold (or held) the discussion.
-export function PlanTable({ sessions, supervisors, assistants }: any) {
+export function PlanTable({ sessions, supervisors, assistants, views = [] }: any) {
+  const [open, setOpen] = useState<string | null>(null)
+  const watched = new Set(views.map((v: any) => v.user_id))
   const withGroup = supervisors.filter((s: any) => assistants.some((a: any) => a.discussion_supervisor_id === s.id))
-  const row = (key: string, name: string, badge: any, line: string) => (
-    <li key={key} className="flex items-center gap-3 py-2.5 min-w-0">
-      <div className="min-w-0 flex-1">
-        <div className="font-medium truncate">{name}</div>
-        <div className="text-xs text-slate-500 truncate">{line}</div>
-      </div>
-      <div className="shrink-0">{badge}</div>
-    </li>
-  )
   return (
-    <ul className="divide-y divide-slate-100 rounded-xl border border-slate-200 px-3">
+    <ul className="divide-y divide-slate-100 rounded-xl border border-slate-200">
       {withGroup.map((sup: any) => {
         const ss = sessions.filter((x: any) => x.supervisor_id === sup.id)
-        const group = assistants.filter((a: any) => a.discussion_supervisor_id === sup.id).length
-        if (!ss.length) return row(sup.id, sup.full_name, <Badge tone="amber">Not scheduled</Badge>, `Group of ${group}`)
-        return ss.map((s: any) => {
-          const att = s.discussion_attendance
-          return row(s.id, sup.full_name,
-            s.status === 'done' ? <Badge tone="green">Done</Badge> : overdue(s) ? <Badge tone="red">Not logged</Badge> : <Badge tone="blue">Scheduled</Badge>,
-            `${fmtDateTime(s.held_at)} · ${s.status === 'done' ? `attended ${att.filter((a: any) => a.attended).length}/${att.length}` : `group of ${group}`}`)
-        })
+        const group = assistants.filter((a: any) => a.discussion_supervisor_id === sup.id).sort((a: any, b: any) => a.full_name.localeCompare(b.full_name))
+        const s = ss[0]
+        const att = s?.discussion_attendance ?? []
+        const done = s?.status === 'done'
+        const badge = !s ? <Badge tone="amber">Not scheduled</Badge> : done ? <Badge tone="green">Done</Badge> : overdue(s) ? <Badge tone="red">Not logged</Badge> : <Badge tone="blue">Scheduled</Badge>
+        const line = !s ? `Group of ${group.length}` : `${fmtDateTime(s.held_at)} \u00b7 ${done ? `attended ${att.filter((a: any) => a.attended).length}/${att.length}` : `group of ${group.length}`}`
+        const isOpen = open === sup.id
+        const gw = group.filter((a: any) => watched.has(a.id)).length
+        return (
+          <li key={sup.id} className="min-w-0">
+            <button type="button" onClick={() => setOpen(isOpen ? null : sup.id)} className={`w-full flex items-center gap-3 px-3 py-2.5 text-left min-w-0 ${isOpen ? 'bg-slate-50' : ''}`}>
+              <div className="min-w-0 flex-1">
+                <div className="font-medium truncate">{sup.full_name}</div>
+                <div className="text-xs text-slate-500 truncate">{line}</div>
+              </div>
+              <div className="shrink-0">{badge}</div>
+              <span className="shrink-0 text-xs text-slate-400">{isOpen ? '\u25B2' : '\u25BC'}</span>
+            </button>
+            {isOpen && (
+              <div className="px-3 pb-3 bg-slate-50 space-y-3">
+                {ss.map((x: any) => (
+                  <div key={x.id} className="rounded-lg bg-white border border-slate-200 p-3 text-xs space-y-1">
+                    {x.title && <div className="font-semibold text-sm">{x.title}</div>}
+                    <div><span className="text-slate-500">Time:</span> {fmtDateTime(x.held_at)}</div>
+                    {x.meeting_link && <div className="truncate"><span className="text-slate-500">Meeting:</span> <a href={x.meeting_link} target="_blank" className="text-brand-700 underline">{x.meeting_link}</a></div>}
+                    {x.notes && <div dir="auto" className="whitespace-pre-wrap"><span className="text-slate-500">Note:</span> {x.notes}</div>}
+                  </div>
+                ))}
+                {!s && <p className="text-xs text-slate-500 pt-1">{sup.full_name.split(' ')[0]} hasn't scheduled the discussion for this lesson yet.</p>}
+                <div>
+                  <div className="text-xs font-semibold text-slate-500 mb-1">Group ({group.length}) · watched the lesson {gw}/{group.length}</div>
+                  <ul className="rounded-lg bg-white border border-slate-200 divide-y divide-slate-100">
+                    {group.map((a: any) => {
+                      const r = att.find((z: any) => z.assistant_id === a.id)
+                      return (
+                        <li key={a.id} className="px-3 py-2 min-w-0">
+                          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 min-w-0">
+                            <span className="flex-1 min-w-[8rem] font-medium">{a.full_name}</span>
+                            <span className={`shrink-0 text-[11px] font-semibold ${watched.has(a.id) ? 'text-emerald-600' : 'text-amber-600'}`}>{watched.has(a.id) ? 'Watched' : 'Not watched'}</span>
+                            {done && (r ? (r.attended ? <Badge tone="green">Attended{r.participation ? ` \u00b7 ${r.participation}/5` : ''}</Badge> : <Badge tone="red">Absent</Badge>) : <Badge tone="gray">Not recorded</Badge>)}
+                          </div>
+                          {r?.note && <div dir="auto" className="text-xs text-slate-500 mt-0.5 whitespace-pre-wrap">{r.note}</div>}
+                        </li>
+                      )
+                    })}
+                  </ul>
+                </div>
+              </div>
+            )}
+          </li>
+        )
       })}
     </ul>
   )
