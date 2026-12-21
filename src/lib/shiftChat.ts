@@ -30,6 +30,11 @@ export function useShiftChatAlerts(me: { id: string; role: string } | null, onCh
   const onPage = useRef(onChatPage)
   onPage.current = onChatPage
 
+  // Follow the clock: when the morning ends and the night starts (app left open), switch to the new shift's chat.
+  const shiftKey = () => { const c = currentShift(); return `${c.work_date}|${c.shift}` }
+  const [key, setKey] = useState(shiftKey)
+  useEffect(() => { const t = setInterval(() => setKey(shiftKey()), 60000); return () => clearInterval(t) }, [])
+
   useEffect(() => {
     if (!me || me.role === 'manager') return
     const cur = currentShift()
@@ -41,7 +46,8 @@ export function useShiftChatAlerts(me: { id: string; role: string } | null, onCh
       if (alive) setUnread(count ?? 0)
     }
     myRooms(cur.work_date, cur.shift).then((r) => { rooms.current = r; count() })
-    const ch = supabase.channel('shift-chat-alerts-' + me.id)
+    setUnread(0); setToast(null)
+    const ch = supabase.channel('shift-chat-alerts-' + me.id + '-' + key)
       .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'shift_chat_messages', filter: `work_date=eq.${cur.work_date}` }, (p) => {
         const m = p.new as ChatMsg
         if (m.shift !== cur.shift || m.sender_id === me.id || !rooms.current.includes(m.supervisor_id)) return
@@ -57,7 +63,7 @@ export function useShiftChatAlerts(me: { id: string; role: string } | null, onCh
     // Rooms can change during the shift (a supervisor takes or hands over assistants).
     const t = setInterval(() => { if (document.visibilityState === 'visible') myRooms(cur.work_date, cur.shift).then((r) => { rooms.current = r; count() }) }, 5 * 60000)
     return () => { alive = false; supabase.removeChannel(ch); window.removeEventListener('shift-chat-read', onRead); clearInterval(t); clearInterval(poll) }
-  }, [me?.id, me?.role])
+  }, [me?.id, me?.role, key])
 
   return { unread, toast, show: unread > 0 && !hidden, dismiss: () => setHidden(true) }
 }
