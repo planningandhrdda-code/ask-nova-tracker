@@ -168,7 +168,8 @@ export default function SupervisorShift() {
                         </div>
                         {r.notes ? <p className="mt-1 whitespace-pre-wrap">{r.notes}</p> : <p className="mt-1 text-xs text-slate-400">No written feedback (ratings only).</p>}
                         {r.issues && <p className="mt-1 text-rose-600 text-xs">Issue: {r.issues}</p>}
-                        {r.chat_reviews.map((c: any) => <div key={c.id} className="text-xs text-slate-500 mt-1">{chatTypeLabel(c)}{c.accuracy != null || c.clarity != null || c.tone != null ? ` · accuracy ${c.accuracy ?? '—'}/5, clarity ${c.clarity ?? '—'}/5, tone ${c.tone ?? '—'}/5` : ''}{c.comment && ` · ${c.comment}`}</div>)}
+                        {r.chat_reviews.map((c: any) => <div key={c.id} className="text-xs text-slate-500 mt-1 flex flex-wrap items-center gap-x-2">{r.chat_reviews.length > 1 && <span className="font-medium">#{c.chat_ref}</span>}<span>{chatTypeLabel(c)}{c.accuracy != null || c.clarity != null || c.tone != null ? ` · accuracy ${c.accuracy ?? '—'}/5, clarity ${c.clarity ?? '—'}/5, tone ${c.tone ?? '—'}/5` : ''}{c.comment && ` · ${c.comment}`}</span>
+                          <DeleteReview c={c} onDone={() => { setOk('Review deleted.'); reload() }} onError={setErr} /></div>)}
                       </li>))}</ul>)}
                 </td></tr>}
                 </Fragment>
@@ -185,7 +186,8 @@ export default function SupervisorShift() {
                   <li key={x.id} className="flex gap-3">
                     <span className="text-xs text-slate-400 w-12 shrink-0 pt-0.5">{fmtTime(x.created_at)}</span>
                     {x.kind === 'update' ? <span><Badge tone="blue">Update</Badge> {x.online_assistant_ids.length} online, {x.absent_assistant_ids.length} absent{x.open_chats != null && `, ${x.open_chats} open chats`}{x.problems && ` · ${x.problems}`}{x.needs_intervention && <> <Badge tone="red">Needs manager</Badge></>}</span>
-                      : <span><Badge tone="purple">Review</Badge> <b>{people[x.assistant_id]?.full_name}</b> · Student ID {x.chat_reviews.map((c: any) => c.chat_ref).join(', ')}{x.notes && ` · ${x.notes}`}{x.acknowledged_at && <> <CheckCircle2 size={13} className="inline text-emerald-600" /></>}</span>}
+                      : <span><Badge tone="purple">Review</Badge> <b>{people[x.assistant_id]?.full_name}</b> · Student ID {x.chat_reviews.map((c: any) => c.chat_ref).join(', ')}{x.notes && ` · ${x.notes}`}{x.acknowledged_at && <> <CheckCircle2 size={13} className="inline text-emerald-600" /></>}
+                        {x.chat_reviews.map((c: any) => <span key={c.id} className="ml-2"><DeleteReview c={c} label={x.chat_reviews.length > 1 ? `Delete ${c.chat_ref}` : 'Delete'} onDone={() => { setOk('Review deleted.'); reload() }} onError={setErr} /></span>)}</span>}
                   </li>))}
             </ul>
           )}
@@ -293,6 +295,19 @@ function UpdateForm({ onShift, att, people, shiftId, onDone, interval, sinceLast
       </form>
     </Card>
   )
+}
+
+// Delete one reviewed chat (e.g. saved twice when the app was slow). Kept in the audit log.
+function DeleteReview({ c, label = 'Delete', onDone, onError }: { c: any; label?: string; onDone: () => void; onError: (e: string | null) => void }) {
+  const [busy, setBusy] = useState(false)
+  return <button type="button" disabled={busy} className="text-xs text-rose-600 hover:underline disabled:opacity-50" onClick={async (e) => {
+    e.stopPropagation()
+    if (!window.confirm(`Delete the review of Student ID ${c.chat_ref}?`)) return
+    setBusy(true)
+    const { error } = await supabase.rpc('delete_chat_review', { p_id: c.id })
+    setBusy(false)
+    if (error) onError(error.message); else onDone()
+  }}>{busy ? 'Deleting…' : label}</button>
 }
 
 type ChatRow = { chat_ref: string; chat_type: ChatType | null; exam_corrected: boolean | null; resolved: boolean | null; accuracy: number | null; clarity: number | null; tone: number | null; comment: string }
