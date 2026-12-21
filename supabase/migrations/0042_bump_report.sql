@@ -1,0 +1,1 @@
+-- Applied via MCP 2026-12-21: bump_report(p_id, p_delta) — +/- after submit saved as steps (security invoker, own report only).

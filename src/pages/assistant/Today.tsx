@@ -199,16 +199,40 @@ function ResolvedReport({ userId, workDate, shift, rep, target, onSubmitted, onD
     return () => window.clearTimeout(liveTimer.current)
   }, [count, rep, userId, workDate, shift])
 
+  // After submitting, + / − are saved as steps (+1 / −1) on the server, not as a whole number,
+  // so a phone or tab left open with an old number can't overwrite the real count.
+  const pending = useRef(0)
+  async function flush() {
+    const d = pending.current
+    if (!rep || !d) return
+    if (d <= -5 && !window.confirm(`You are removing ${-d} chats from your report. Are you sure?`)) { pending.current = 0; return resync() }
+    pending.current = 0
+    setSaving(true)
+    const { data: n, error } = await supabase.rpc('bump_report', { p_id: rep.id, p_delta: d })
+    setSaving(false); onError(error ? error.message : null)
+    if (!error && typeof n === 'number' && pending.current === 0) setCount(n)
+  }
+  async function resync() {
+    if (!rep) return
+    const { data: r } = await supabase.from('assistant_daily_reports').select('chats_resolved').eq('id', rep.id).maybeSingle()
+    if (r && pending.current === 0) setCount(r.chats_resolved)
+  }
+  // Coming back to the page (other tab, phone unlocked): show the saved number, not an old one.
+  useEffect(() => {
+    if (!rep) return
+    const onVis = () => { if (document.visibilityState === 'visible') resync() }
+    document.addEventListener('visibilitychange', onVis)
+    return () => document.removeEventListener('visibilitychange', onVis)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rep?.id])
+
   function change(v: number) {
+    const d = v - count
     setCount(v)
     if (!rep) return
-    // After submitting, every + / − is saved straight away (short delay so quick taps become one save).
+    pending.current += d
     window.clearTimeout(timer.current)
-    timer.current = window.setTimeout(async () => {
-      setSaving(true)
-      const { error } = await supabase.from('assistant_daily_reports').update({ chats_resolved: v }).eq('id', rep.id)
-      setSaving(false); onError(error ? error.message : null)
-    }, 600)
+    timer.current = window.setTimeout(flush, 600)
   }
 
   async function submit() {
@@ -237,7 +261,7 @@ function ResolvedReport({ userId, workDate, shift, rep, target, onSubmitted, onD
           </div>
           <button className="text-xs text-rose-600 hover:underline w-full text-center" onClick={async () => {
             if (!window.confirm('Delete this report? The number of resolved chats will be removed.')) return
-            window.clearTimeout(timer.current)
+            window.clearTimeout(timer.current); pending.current = 0
             const { error } = await supabase.from('assistant_daily_reports').delete().eq('id', rep.id)
             if (error) return onError(error.message)
             setCount(0); setNotes(''); setSavedNotes(''); localStorage.removeItem(key); onDeleted()
