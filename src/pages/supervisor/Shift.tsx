@@ -304,7 +304,8 @@ function ReviewModal({ open, initial, shiftId, assistants, people, onClose, onDo
   const [notes, setNotes] = useState('')
   const [issues, setIssues] = useState('')
   const [err, setErr] = useState<string | null>(null)
-  useEffect(() => { if (open) { setAssistant(initial); setChats([blank()]); setNotes(''); setIssues(''); setErr(null) } }, [open, initial])
+  const [busy, setBusy] = useState(false)
+  useEffect(() => { if (open) { setBusy(false); setAssistant(initial); setChats([blank()]); setNotes(''); setIssues(''); setErr(null) } }, [open, initial])
   const upd = (i: number, k: keyof ChatRow, v: any) => setChats(chats.map((c, j) => (j === i ? { ...c, [k]: v } : c)))
   return (
     <Modal open={open} onClose={onClose} title="Record a supervision review">
@@ -316,11 +317,20 @@ function ReviewModal({ open, initial, shiftId, assistants, people, onClose, onDo
         if (noExam >= 0) return setErr(`Chat ${noExam + 1} is an exam correction: choose Corrected or Not corrected.`)
         const missing = chats.findIndex((c) => c.chat_type === 'academic' && (c.accuracy == null || c.clarity == null || c.tone == null))
         if (missing >= 0) return setErr(`Chat ${missing + 1} is an academic question: rate Scientific accuracy, Clarity and Tone.`)
+        if (busy) return
+        setBusy(true)
+        try {
+        // Already saved? (e.g. the app was slow and Save was pressed again)
+        const refs = chats.map((c) => c.chat_ref.trim())
+        const { data: prev } = await supabase.from('supervision_records').select('created_at, chat_reviews(chat_ref)').eq('supervisor_shift_id', shiftId).eq('assistant_id', assistant)
+        const dup = (prev ?? []).flatMap((r: any) => r.chat_reviews.map((c: any) => ({ ref: String(c.chat_ref).trim(), at: r.created_at }))).find((x: any) => refs.includes(x.ref))
+        if (dup && !window.confirm(`Student ID ${dup.ref} was already reviewed for ${people[assistant]?.full_name} at ${fmtTime(dup.at)} on this shift.\n\nIf the app was slow, it was probably saved already. Save it again anyway?`)) { onClose(); return }
         const { data: rec, error } = await supabase.from('supervision_records').insert({ supervisor_shift_id: shiftId, assistant_id: assistant, notes: notes || null, issues: issues || null }).select().single()
         if (error) return setErr(error.message)
         const { error: e2 } = await supabase.from('chat_reviews').insert(chats.map((c) => ({ ...c, is_academic: c.chat_type === 'academic', ...(c.chat_type === 'exam' ? { accuracy: null, clarity: null, tone: null } : { exam_corrected: null }), record_id: rec.id, comment: c.comment || null })))
-        if (e2) return setErr(e2.message)
+        if (e2) { await supabase.from('supervision_records').delete().eq('id', rec.id); return setErr(e2.message) }
         onDone()
+        } finally { setBusy(false) }
       }}>
         <Field label="Assistant"><select className="input" required value={assistant} onChange={(e) => setAssistant(e.target.value)}><option value="" />{assistants.map((id: string) => <option key={id} value={id}>{people[id]?.full_name}</option>)}</select></Field>
         {chats.map((c, i) => (
@@ -357,7 +367,7 @@ function ReviewModal({ open, initial, shiftId, assistants, people, onClose, onDo
         <Field label="Feedback to the assistant"><textarea className="input" value={notes} onChange={(e) => setNotes(e.target.value)} /></Field>
         <Field label="Issues detected (optional)"><input className="input" value={issues} onChange={(e) => setIssues(e.target.value)} /></Field>
         <ErrorBox error={err} />
-        <button className="btn-primary w-full">Save review</button>
+        <button className="btn-primary w-full" disabled={busy}>{busy ? "Saving…" : "Save review"}</button>
       </form>
     </Modal>
   )
