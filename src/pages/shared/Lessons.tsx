@@ -4,7 +4,7 @@ import { supabase } from '../../lib/supabase'
 import { useAuth } from '../../lib/auth'
 import { byId, useLoad, useTeam } from '../../lib/hooks'
 import { Badge, Card, Empty, ErrorBox, Field, Loading, Modal, PageHeader, Rating, Success, pct } from '../../lib/ui'
-import { fmtDate, fmtDateTime, todayCairo } from '../../lib/time'
+import { fmtDate, fmtDateTime, nextSunday, todayCairo } from '../../lib/time'
 
 export default function Lessons() {
   const { profile } = useAuth()
@@ -48,7 +48,7 @@ export default function Lessons() {
           const notWatched = pool.filter((a) => !watchedIds.has(a.id))
           const sessions = data.sessions.filter((s: any) => s.lesson_id === l.id && (isManager || s.supervisor_id === me.id))
           return (
-            <Card key={l.id} title={<span>{l.title} <span className="text-slate-400 font-normal text-sm">· {fmtDate(l.released_on)}</span></span>}
+            <Card key={l.id} title={<span>{l.title} <span className="text-slate-400 font-normal text-sm">· {fmtDate(l.released_on)}</span>{l.watch_deadline && <span className="ml-2 align-middle"><Badge tone="amber">Watch by {fmtDate(l.watch_deadline)}</Badge></span>}</span>}
               actions={isManager ? <button className="btn-secondary !py-1" onClick={() => setEditLesson(l)}><Pencil size={14} /> Edit</button>
                 : !sessions.length && <button className="btn-primary !py-1" onClick={() => setPlanFor({ lesson: l })}><CalendarClock size={14} /> Schedule discussion</button>}>
               {l.description && <p dir="auto" className="text-sm text-slate-600 whitespace-pre-wrap mb-4 -mt-1">{l.description}</p>}
@@ -123,7 +123,9 @@ export function WatchedBox({ pool, views }: { pool: any[]; views: any[] }) {
 }
 
 function AddLesson({ open, lesson, onClose, onDone }: any) {
-  const [v, setV] = useState(lesson ? { title: lesson.title ?? '', description: lesson.description ?? '', link: lesson.link ?? '', released_on: lesson.released_on } : { title: '', description: '', link: '', released_on: todayCairo() })
+  const [v, setV] = useState(lesson
+    ? { title: lesson.title ?? '', description: lesson.description ?? '', link: lesson.link ?? '', released_on: lesson.released_on, watch_deadline: lesson.watch_deadline ?? nextSunday(lesson.released_on) }
+    : { title: '', description: '', link: '', released_on: todayCairo(), watch_deadline: nextSunday(todayCairo()) })
   const [err, setErr] = useState<string | null>(null)
   return (
     <Modal open={open} onClose={onClose} title={lesson ? 'Edit lesson' : 'Add weekly lesson'}>
@@ -135,7 +137,11 @@ function AddLesson({ open, lesson, onClose, onDone }: any) {
         <Field label="Title"><input className="input" required value={v.title} onChange={(e) => setV({ ...v, title: e.target.value })} /></Field>
         <Field label="Description (shown to the assistants)"><textarea className="input min-h-28" dir="auto" placeholder="What the lesson covers, what to focus on, questions to think about…" value={v.description} onChange={(e) => setV({ ...v, description: e.target.value })} /></Field>
         <Field label="Link"><input className="input" value={v.link} onChange={(e) => setV({ ...v, link: e.target.value })} /></Field>
-        <Field label="Released on"><input className="input" type="date" value={v.released_on} onChange={(e) => setV({ ...v, released_on: e.target.value })} /></Field>
+        <div className="grid grid-cols-2 gap-3">
+          <Field label="Released on"><input className="input" type="date" required value={v.released_on} onChange={(e) => setV({ ...v, released_on: e.target.value, watch_deadline: v.watch_deadline === nextSunday(v.released_on) ? nextSunday(e.target.value) : v.watch_deadline })} /></Field>
+          <Field label="Watch by (deadline)" hint="Default: the Sunday after release."><input className="input" type="date" required min={v.released_on} value={v.watch_deadline} onChange={(e) => setV({ ...v, watch_deadline: e.target.value })} /></Field>
+        </div>
+        {!lesson && <p className="text-xs text-slate-500">When you add it, Ask Nova Bot posts the lesson details and the deadline in the Slack channel.</p>}
         <ErrorBox error={err} /><button className="btn-primary">{lesson ? 'Save changes' : 'Add'}</button>
       </form>
     </Modal>

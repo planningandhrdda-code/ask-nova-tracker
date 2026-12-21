@@ -105,3 +105,9 @@ export function coverWindow(s: { work_date: string; shift: string; cover_from?: 
 export const coverLabel = (s: { cover_from?: string | null; cover_to?: string | null }) =>
   s.cover_from || s.cover_to ? `${(s.cover_from ?? '').slice(0, 5)} – ${(s.cover_to ?? '').slice(0, 5)}` : 'Whole shift'
 export const COVER_HOURS = { morning: ['09:00', '10:00', '11:00', '12:00', '13:00', '14:00', '15:00', '16:00', '17:00', '18:00'], night: ['20:00', '21:00', '22:00', '23:00', '00:00', '01:00', '02:00', '03:00'] }
+
+/** Default "watch by" deadline for a weekly lesson: the first Sunday after the release day. */
+export function nextSunday(date: string) {
+  const d = new Date(date + 'T12:00:00Z').getUTCDay() // 0 = Sunday
+  return addDays(date, d === 0 ? 7 : 7 - d)
+}

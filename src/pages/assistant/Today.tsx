@@ -137,6 +137,7 @@ export default function AssistantToday() {
             <div className="space-y-3 text-sm">
               <div className="font-semibold">{data.lesson.title}</div>
               <div className="text-slate-500">Released {fmtDate(data.lesson.released_on)}</div>
+              {data.lesson.watch_deadline && <div className={`rounded-lg px-3 py-2 font-semibold ${watched ? 'bg-emerald-50 text-emerald-700' : data.lesson.watch_deadline < todayCairo() ? 'bg-rose-50 text-rose-700' : 'bg-amber-50 text-amber-800'}`}>Deadline: watch it by {fmtDate(data.lesson.watch_deadline)}</div>}
               {data.lesson.description && <p dir="auto" className="whitespace-pre-wrap text-slate-700 rounded-lg bg-slate-50 border border-slate-100 p-3">{data.lesson.description}</p>}
               {data.lesson.link && <a className="text-brand-700 underline" href={data.lesson.link} target="_blank">Open lesson</a>}
               {watched ? <div className="text-emerald-700 flex items-center gap-2"><CheckCircle2 size={16} /> You marked it as watched</div> :
