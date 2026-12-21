@@ -1,7 +1,8 @@
 // Slack shift reminders ("Ask Nova Bot").
 //  - action 'tick' (pg_cron every 5 min, header x-cron-key): daily channel picture + personal DMs
 //    (before shift, late check-in, idle: no resolved-count change / no supervisor review or update,
-//    report: shift ended but daily / final report not submitted, repeated until it is).
+//    report: shift ended but daily / final report not submitted, repeated until it is;
+//    update: supervisor's periodic update overdue by the grace minutes).
 //  - manager actions (signed-in manager): status, slack_users, auto_link, test_dm, post_today, preview.
 // Bot token lives in slack_secret (service role only). Options in slack_config. Sent log in slack_sent.
 import { createClient, SupabaseClient } from 'npm:@supabase/supabase-js@2'
@@ -246,7 +247,7 @@ async function tick(db: SupabaseClient, token: string, cfg: any, settings: any) 
     }
 
     // check-in + activity
-    let checkIn: string | null = null, last: number | null = null, finished = false, coverFrom: Date | null = null, coverTo: Date | null = null
+    let checkIn: string | null = null, last: number | null = null, lastUpd: number | null = null, finished = false, coverFrom: Date | null = null, coverTo: Date | null = null
     if (isSup) {
       const { data: s } = await db.from('supervisor_shifts').select('id, check_in_at, final_submitted_at, cover_from, cover_to').eq('supervisor_id', e.user_id).eq('work_date', e.work_date).eq('shift', e.shift).maybeSingle()
       if (s) {
@@ -258,6 +259,7 @@ async function tick(db: SupabaseClient, token: string, cfg: any, settings: any) 
           db.from('supervisor_updates').select('created_at').eq('supervisor_shift_id', s.id).order('created_at', { ascending: false }).limit(1),
           db.from('chat_reviews').select('created_at, supervision_records!inner(supervisor_shift_id)').eq('supervision_records.supervisor_shift_id', s.id).order('created_at', { ascending: false }).limit(1),
         ])
+        lastUpd = Math.max(new Date(s.check_in_at).getTime(), u?.[0] ? new Date(u[0].created_at).getTime() : 0, coverFrom?.getTime() ?? 0)
         last = Math.max(new Date(s.check_in_at).getTime(), u?.[0] ? new Date(u[0].created_at).getTime() : 0, rv?.[0] ? new Date(rv[0].created_at).getTime() : 0, coverFrom?.getTime() ?? 0)
       }
     } else {
@@ -276,6 +278,18 @@ async function tick(db: SupabaseClient, token: string, cfg: any, settings: any) 
     // b) late: no check-in X minutes after start
     if (cfg.dm_late && !checkIn && mins >= cfg.late_minutes) {
       await dm('late', `late:${id}`, `:alarm_clock: ${first(e.p.full_name)}, your ${shiftName} shift started at *${fmt12(startHm)}* and you haven't checked in on the app yet.\nPlease check in now: ${APP_URL}\nIf you can't make it today, tell your supervisor right away.`)
+    }
+
+    // e) supervisors: periodic update overdue (same rule as the app: interval + grace minutes)
+    if (isSup && cfg.dm_update && checkIn && !finished && lastUpd && !(coverFrom && now < coverFrom) && !(coverTo && now > coverTo)) {
+      const every = Number(settings.update_interval_minutes ?? 60), grace = Number(settings.update_grace_minutes ?? 15)
+      const late = (now.getTime() - lastUpd) / 60000 - every
+      if (late >= grace) {
+        const n = Math.floor((late - grace) / every)
+        const lastTxt = hm12(new Date(lastUpd).toISOString())
+        await dm('update', `update:${id}:${lastUpd}:${n}`,
+          `:hourglass_flowing_sand: ${first(e.p.full_name)}, your *periodic update* is *${Math.round(late)} minutes late* (no update since ${lastTxt}).\nPlease send your update on the app now (My Shift > Periodic update): ${APP_URL}`)
+      }
     }
 
     // c) idle: checked in, no activity for idle_minutes
