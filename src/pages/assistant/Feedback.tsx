@@ -1,3 +1,4 @@
+import { chatTypeLabel, chatTypeOf } from '../../lib/coverage'
 import { supabase } from '../../lib/supabase'
 import { useAuth } from '../../lib/auth'
 import { useLoad } from '../../lib/hooks'
@@ -46,7 +47,7 @@ export default function Feedback() {
             <div className="text-xs text-slate-400">{fmtDateTime(r.created_at)} · {r.supervisor_shifts?.profiles?.full_name} {r.acknowledged_at ? '· acknowledged' : ''}</div>
             {r.notes && <p>{r.notes}</p>}
             {r.issues && <p className="text-rose-600">Issue: {r.issues}</p>}
-            {r.chat_reviews.map((c: any) => <div key={c.id} className="text-xs text-slate-500">Student ID {c.chat_ref}{c.is_academic === true ? ' (academic)' : c.is_academic === false ? ' (not academic)' : ''}: accuracy {c.accuracy ?? '—'}, clarity {c.clarity ?? '—'}, tone {c.tone ?? '—'} {c.comment && `· ${c.comment}`}</div>)}
+            {r.chat_reviews.map((c: any) => <div key={c.id} className="text-xs text-slate-500">Student ID {c.chat_ref}{chatTypeOf(c) ? ` (${chatTypeLabel(c).toLowerCase()})` : ''}: accuracy {c.accuracy ?? '—'}, clarity {c.clarity ?? '—'}, tone {c.tone ?? '—'} {c.comment && `· ${c.comment}`}</div>)}
           </div>
         ))}
       </Card>

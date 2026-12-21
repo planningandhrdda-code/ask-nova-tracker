@@ -2,7 +2,7 @@ import { Fragment, useEffect, useState } from 'react'
 import { AlertTriangle, CheckCircle2, ChevronDown, ChevronRight, Clock, LogIn, Plus, RefreshCw, Trash2, Users } from 'lucide-react'
 import MyWeek from '../../components/MyWeek'
 import { supabase } from '../../lib/supabase'
-import { isCovered, reviewsNeeded, reviewLabel } from '../../lib/coverage'
+import { CHAT_TYPE_LABEL, type ChatType, chatTypeCounts, chatTypeLabel, isCovered, reviewsNeeded, reviewLabel } from '../../lib/coverage'
 import { useAuth } from '../../lib/auth'
 import { byId, useLoad, useTeam } from '../../lib/hooks'
 import { Badge, Card, Empty, ErrorBox, Field, Loading, Modal, PageHeader, Rating, Stat, Success, shiftBadge } from '../../lib/ui'
@@ -121,7 +121,7 @@ export default function SupervisorShift() {
         <Stat label="Assistants covered (50%)" hint="At least half of their resolved chats reviewed" value={`${own.filter((id) => supervised.has(id)).length}/${own.length}`} tone={own.some((id) => !supervised.has(id)) ? 'warn' : 'good'} />
         {data.split
           ? <Stat label="Chats reviewed / resolved" value={`${chatsReviewed}/${mine.reduce((t: number, id: string) => t + (data.split!.find((x: any) => x.assistant_id === id)?.resolved ?? 0), 0)}`} hint={`reviewed by you / resolved in your hours (${coverLabel(ss)})`} />
-          : <Stat label="Chats reviewed / resolved" value={`${chatsReviewed}/${own.reduce((t: number, id: string) => t + (resolvedOf(id) ?? 0), 0)}`} hint={`reviewed by you / resolved by your assistants${own.length < mine.length ? ' (handed-over assistants not counted)' : ''}`} />}
+          : <Stat label="Chats reviewed / resolved" value={`${chatsReviewed}/${own.reduce((t: number, id: string) => t + (resolvedOf(id) ?? 0), 0)}`} hint={<>reviewed by you / resolved by your assistants{own.length < mine.length ? ' (handed-over assistants not counted)' : ''}<br />{chatTypeCounts(data.records.flatMap((r: any) => r.chat_reviews)).text}</>} />}
         <Stat label="Final report" value={done ? 'Submitted' : 'Pending'} tone={done ? 'good' : 'warn'} />
       </div>
       {overdue && <div className="rounded-lg bg-rose-50 text-rose-700 px-4 py-3 mb-6 flex items-center gap-2"><AlertTriangle size={18} /> Your periodic update is overdue. Send one now.</div>}
@@ -168,7 +168,7 @@ export default function SupervisorShift() {
                         </div>
                         {r.notes ? <p className="mt-1 whitespace-pre-wrap">{r.notes}</p> : <p className="mt-1 text-xs text-slate-400">No written feedback (ratings only).</p>}
                         {r.issues && <p className="mt-1 text-rose-600 text-xs">Issue: {r.issues}</p>}
-                        {r.chat_reviews.map((c: any) => <div key={c.id} className="text-xs text-slate-500 mt-1">{c.is_academic === false ? 'Non-academic' : 'Academic'} · accuracy {c.accuracy ?? '—'}/5, clarity {c.clarity ?? '—'}/5, tone {c.tone ?? '—'}/5{c.comment && ` · ${c.comment}`}</div>)}
+                        {r.chat_reviews.map((c: any) => <div key={c.id} className="text-xs text-slate-500 mt-1">{chatTypeLabel(c)}{c.accuracy != null || c.clarity != null || c.tone != null ? ` · accuracy ${c.accuracy ?? '—'}/5, clarity ${c.clarity ?? '—'}/5, tone ${c.tone ?? '—'}/5` : ''}{c.comment && ` · ${c.comment}`}</div>)}
                       </li>))}</ul>)}
                 </td></tr>}
                 </Fragment>
@@ -295,8 +295,8 @@ function UpdateForm({ onShift, att, people, shiftId, onDone, interval, sinceLast
   )
 }
 
-type ChatRow = { chat_ref: string; is_academic: boolean | null; resolved: boolean | null; accuracy: number | null; clarity: number | null; tone: number | null; comment: string }
-const blank = (): ChatRow => ({ chat_ref: '', is_academic: null, resolved: null, accuracy: null, clarity: null, tone: null, comment: '' })
+type ChatRow = { chat_ref: string; chat_type: ChatType | null; resolved: boolean | null; accuracy: number | null; clarity: number | null; tone: number | null; comment: string }
+const blank = (): ChatRow => ({ chat_ref: '', chat_type: null, resolved: null, accuracy: null, clarity: null, tone: null, comment: '' })
 
 function ReviewModal({ open, initial, shiftId, assistants, people, onClose, onDone }: any) {
   const [assistant, setAssistant] = useState('')
@@ -311,12 +311,12 @@ function ReviewModal({ open, initial, shiftId, assistants, people, onClose, onDo
       <form className="space-y-4" onSubmit={async (e) => {
         e.preventDefault(); setErr(null)
         if (chats.some((c) => !c.chat_ref.trim())) return setErr('Every reviewed chat needs the Student ID.')
-        if (chats.some((c) => c.is_academic == null)) return setErr('Choose Yes or No for "Academic question?" on every chat.')
-        const missing = chats.findIndex((c) => c.is_academic && (c.accuracy == null || c.clarity == null || c.tone == null))
+        if (chats.some((c) => c.chat_type == null)) return setErr('Choose the type (Academic question / Exam correction / Other) for every chat.')
+        const missing = chats.findIndex((c) => c.chat_type === 'academic' && (c.accuracy == null || c.clarity == null || c.tone == null))
         if (missing >= 0) return setErr(`Chat ${missing + 1} is an academic question: rate Scientific accuracy, Clarity and Tone.`)
         const { data: rec, error } = await supabase.from('supervision_records').insert({ supervisor_shift_id: shiftId, assistant_id: assistant, notes: notes || null, issues: issues || null }).select().single()
         if (error) return setErr(error.message)
-        const { error: e2 } = await supabase.from('chat_reviews').insert(chats.map((c) => ({ ...c, record_id: rec.id, comment: c.comment || null })))
+        const { error: e2 } = await supabase.from('chat_reviews').insert(chats.map((c) => ({ ...c, is_academic: c.chat_type === 'academic', ...(c.chat_type === 'exam' ? { accuracy: null, clarity: null, tone: null } : {}), record_id: rec.id, comment: c.comment || null })))
         if (e2) return setErr(e2.message)
         onDone()
       }}>
@@ -328,19 +328,19 @@ function ReviewModal({ open, initial, shiftId, assistants, people, onClose, onDo
               <select className="input !w-32" value={c.resolved == null ? '' : String(c.resolved)} onChange={(e) => upd(i, 'resolved', e.target.value === '' ? null : e.target.value === 'true')}><option value="">Resolved?</option><option value="true">Resolved</option><option value="false">Not resolved</option></select>
               {chats.length > 1 && <button type="button" className="text-slate-400 hover:text-rose-600 pb-2" onClick={() => setChats(chats.filter((_, j) => j !== i))}><Trash2 size={16} /></button>}
             </div>
-            <div className="flex items-center gap-3">
-              <span className="label !mb-0">Academic question? *</span>
-              {[true, false].map((v) => (
-                <button key={String(v)} type="button" onClick={() => upd(i, 'is_academic', v)}
-                  className={`rounded-lg border px-4 py-1.5 text-sm font-medium ${c.is_academic === v ? (v ? 'bg-emerald-600 border-emerald-600 text-white' : 'bg-slate-700 border-slate-700 text-white') : 'border-slate-300 text-slate-600 hover:bg-slate-50'}`}>{v ? 'Yes' : 'No'}</button>
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="label !mb-0 mr-1">Type *</span>
+              {(['academic', 'exam', 'other'] as ChatType[]).map((v) => (
+                <button key={v} type="button" onClick={() => upd(i, 'chat_type', v)}
+                  className={`rounded-lg border px-3 py-1.5 text-sm font-medium ${c.chat_type === v ? (v === 'academic' ? 'bg-emerald-600 border-emerald-600 text-white' : v === 'exam' ? 'bg-sky-600 border-sky-600 text-white' : 'bg-slate-700 border-slate-700 text-white') : 'border-slate-300 text-slate-600 hover:bg-slate-50'}`}>{CHAT_TYPE_LABEL[v]}</button>
               ))}
             </div>
-            {c.is_academic != null && <div className={`text-xs ${c.is_academic ? 'text-emerald-700' : 'text-slate-500'}`}>{c.is_academic ? 'Academic question: ratings are required.' : 'Not academic: ratings are optional.'}</div>}
-            <div className="flex flex-wrap gap-4">
-              <Rating label={`Scientific accuracy${c.is_academic ? ' *' : ''}`} value={c.accuracy} onChange={(v) => upd(i, 'accuracy', v)} />
-              <Rating label={`Clarity${c.is_academic ? ' *' : ''}`} value={c.clarity} onChange={(v) => upd(i, 'clarity', v)} />
-              <Rating label={`Tone${c.is_academic ? ' *' : ''}`} value={c.tone} onChange={(v) => upd(i, 'tone', v)} />
-            </div>
+            {c.chat_type && <div className={`text-xs ${c.chat_type === 'academic' ? 'text-emerald-700' : 'text-slate-500'}`}>{c.chat_type === 'academic' ? 'Academic question: ratings are required.' : c.chat_type === 'exam' ? 'Exam correction: no ratings needed.' : 'Other: ratings are optional.'}</div>}
+            {c.chat_type !== 'exam' && <div className="flex flex-wrap gap-4">
+              <Rating label={`Scientific accuracy${c.chat_type === 'academic' ? ' *' : ''}`} value={c.accuracy} onChange={(v) => upd(i, 'accuracy', v)} />
+              <Rating label={`Clarity${c.chat_type === 'academic' ? ' *' : ''}`} value={c.clarity} onChange={(v) => upd(i, 'clarity', v)} />
+              <Rating label={`Tone${c.chat_type === 'academic' ? ' *' : ''}`} value={c.tone} onChange={(v) => upd(i, 'tone', v)} />
+            </div>}
             <input className="input" placeholder="Comment on this chat (optional)" value={c.comment} onChange={(e) => upd(i, 'comment', e.target.value)} />
           </div>
         ))}

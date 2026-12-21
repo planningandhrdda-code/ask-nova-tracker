@@ -5,7 +5,7 @@ import { byId, useLoad, useTeam } from '../../lib/hooks'
 import { Badge, Card, Empty, ErrorBox, Field, Loading, Modal, PageHeader, Rating, Success, avg, pct, shiftBadge } from '../../lib/ui'
 import { addDays, coverLabel, coverWindow, currentShift, fmtDate, fmtDateTime, fmtTime, minutesSince, todayCairo, weekStart } from '../../lib/time'
 import { exportExcel } from '../../lib/export'
-import { isCovered, reviewsNeeded, reviewLabel } from '../../lib/coverage'
+import { chatTypeCounts, chatTypeLabel, chatTypeOf, isCovered, reviewsNeeded, reviewLabel } from '../../lib/coverage'
 
 
 export default function Supervisors() {
@@ -290,7 +290,7 @@ function Calibration({ from, to, people }: { from: string; to: string; people: R
       {!data?.length ? <Empty>No unchecked reviews in this period.</Empty> : (
         <ul className="divide-y divide-slate-100">{data.map((c: any) => (
           <li key={c.id} className="py-3 flex flex-wrap items-center justify-between gap-3 text-sm">
-            <div><div className="font-medium">Student ID {c.chat_ref}{c.is_academic === true ? ' (academic)' : c.is_academic === false ? ' (not academic)' : ''}</div><div className="text-xs text-slate-500">{people[c.supervision_records?.supervisor_shifts?.supervisor_id]?.full_name} rated {people[c.supervision_records?.assistant_id]?.full_name}: accuracy {c.accuracy ?? '—'}/5</div></div>
+            <div><div className="font-medium">Student ID {c.chat_ref}{chatTypeOf(c) ? ` (${chatTypeLabel(c).toLowerCase()})` : ''}</div><div className="text-xs text-slate-500">{people[c.supervision_records?.supervisor_shifts?.supervisor_id]?.full_name} rated {people[c.supervision_records?.assistant_id]?.full_name}: accuracy {c.accuracy ?? '—'}/5</div></div>
             <Rating value={null} onChange={async (v) => { await supabase.from('chat_reviews').update({ manager_accuracy: v, manager_reviewed_at: new Date().toISOString() }).eq('id', c.id); reload() }} />
           </li>
         ))}</ul>
@@ -349,6 +349,7 @@ function ShiftDetails({ s, people, interval, splitMap, onClose, onDelete }: { s:
           <Stat2 label="Coverage (50% of chats)" value={`${coveredIds.length}/${mine.length}`} bad={coveredIds.length < mine.length} />
           <Stat2 label="Final report" value={sh.final_submitted_at ? fmtTime(sh.final_submitted_at) : 'Not yet'} />
         </div>
+        {reviews.length > 0 && <p className="text-xs text-slate-500 -mt-3">{chatTypeCounts(reviews).text}</p>}
 
         <div className={`rounded-xl border-2 p-4 ${sh.final_submitted_at ? 'border-emerald-200 bg-emerald-50' : 'border-slate-200 bg-slate-50'}`}>
           <div className="flex items-center justify-between gap-2 mb-2">
@@ -390,10 +391,10 @@ function ShiftDetails({ s, people, interval, splitMap, onClose, onDelete }: { s:
                 {!rows.length ? <p className="text-slate-400">No chats reviewed for {people[id]?.full_name?.split(' ')[0]} on this shift.</p> : <>
                   <div className="font-semibold mb-2">{people[id]?.full_name}: {rows.length} chat{rows.length > 1 ? 's' : ''} reviewed{split(sh) ? ' (both supervisors)' : ''}</div>
                   <div className="overflow-x-auto"><table className="tbl text-xs bg-white rounded-lg">
-                    <thead><tr><th>Time</th><th>Supervisor</th><th>Student ID</th><th>Academic</th><th>Resolved</th><th>Accuracy</th><th>Clarity</th><th>Tone</th><th>Comment</th></tr></thead>
+                    <thead><tr><th>Time</th><th>Supervisor</th><th>Student ID</th><th>Type</th><th>Resolved</th><th>Accuracy</th><th>Clarity</th><th>Tone</th><th>Comment</th></tr></thead>
                     <tbody>{rows.map((c: any) => <tr key={c.id}>
                       <td>{fmtTime(c.created_at)}</td><td className="whitespace-nowrap">{people[c.sup]?.full_name?.split(' ')[0]}</td><td className="font-medium">{c.chat_ref}</td>
-                      <td>{c.is_academic == null ? '—' : c.is_academic ? 'Yes' : 'No'}</td><td>{c.resolved == null ? '—' : c.resolved ? 'Yes' : 'No'}</td>
+                      <td className="whitespace-nowrap">{chatTypeLabel(c)}</td><td>{c.resolved == null ? '—' : c.resolved ? 'Yes' : 'No'}</td>
                       <td>{c.accuracy ?? '—'}</td><td>{c.clarity ?? '—'}</td><td>{c.tone ?? '—'}</td><td className="max-w-xs">{c.comment ?? ''}</td></tr>)}</tbody></table></div>
                 </>}
               </td></tr>}
@@ -422,10 +423,10 @@ function ShiftDetails({ s, people, interval, splitMap, onClose, onDelete }: { s:
         <div>
           <h3 className="font-semibold mb-2">Chat reviews (newest first)</h3>
           {!reviews.length ? <p className="text-slate-400">No chats reviewed yet.</p> : <div className="overflow-x-auto max-h-80 overflow-y-auto"><table className="tbl text-xs">
-            <thead><tr><th>Time</th><th>Assistant</th><th>Student ID</th><th>Academic</th><th>Resolved</th><th>Accuracy</th><th>Clarity</th><th>Tone</th><th>Comment</th></tr></thead>
+            <thead><tr><th>Time</th><th>Assistant</th><th>Student ID</th><th>Type</th><th>Resolved</th><th>Accuracy</th><th>Clarity</th><th>Tone</th><th>Comment</th></tr></thead>
             <tbody>{reviews.map((c: any) => <tr key={c.id}>
               <td>{fmtTime(c.created_at)}</td><td className="whitespace-nowrap">{people[c.assistant]?.full_name}</td><td>{c.chat_ref}</td>
-              <td>{c.is_academic == null ? '—' : c.is_academic ? 'Yes' : 'No'}</td><td>{c.resolved == null ? '—' : c.resolved ? 'Yes' : 'No'}</td>
+              <td className="whitespace-nowrap">{chatTypeLabel(c)}</td><td>{c.resolved == null ? '—' : c.resolved ? 'Yes' : 'No'}</td>
               <td>{c.accuracy ?? '—'}</td><td>{c.clarity ?? '—'}</td><td>{c.tone ?? '—'}</td><td className="max-w-xs">{c.comment ?? ''}</td></tr>)}</tbody></table></div>}
         </div>
 

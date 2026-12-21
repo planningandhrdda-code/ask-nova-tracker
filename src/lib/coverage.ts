@@ -12,3 +12,16 @@ export const isCovered = (reviewed: number, resolved: number | null | undefined)
 export function reviewLabel(reviewed: number, resolved: number | null | undefined) {
   return resolved == null ? `${reviewed} reviewed` : `${reviewed}/${resolved}`
 }
+
+/** Supervisor review type of a chat: Academic question / Exam correction / Other (older rows only have is_academic). */
+export type ChatType = 'academic' | 'exam' | 'other'
+export const chatTypeOf = (c: { chat_type?: string | null; is_academic?: boolean | null }): ChatType | null =>
+  (c.chat_type as ChatType) ?? (c.is_academic == null ? null : c.is_academic ? 'academic' : 'other')
+export const CHAT_TYPE_LABEL: Record<ChatType, string> = { academic: 'Academic question', exam: 'Exam correction', other: 'Other' }
+export const chatTypeLabel = (c: any) => { const t = chatTypeOf(c); return t ? CHAT_TYPE_LABEL[t] : '—' }
+/** "Academic 80 · Non-academic 30 (exam correction 12)" */
+export function chatTypeCounts(reviews: any[]) {
+  const t = reviews.map(chatTypeOf)
+  const ac = t.filter((x) => x === 'academic').length, ex = t.filter((x) => x === 'exam').length, ot = t.filter((x) => x === 'other').length
+  return { academic: ac, nonAcademic: ex + ot, exam: ex, text: `Academic ${ac} · Non-academic ${ex + ot} (exam correction ${ex})` }
+}

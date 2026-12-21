@@ -1,3 +1,4 @@
+import { chatTypeLabel } from '../../lib/coverage'
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { BellRing, RefreshCw } from 'lucide-react'
@@ -210,9 +211,9 @@ function ShiftDetails({ assistantId, name, workDate, shift, people, onClose }: {
           <h3 className="font-semibold text-sm mb-2">Supervisor reviews ({reviews.length} chats{reviews.length ? `, avg accuracy ${avg(reviews.filter((c: any) => c.accuracy).map((c: any) => c.accuracy))}` : ''})</h3>
           {!reviews.length ? <p className="text-sm text-slate-400">No chats reviewed yet in this shift.</p> : (
             <div className="overflow-x-auto"><table className="tbl text-xs">
-              <thead><tr><th>Time</th><th>Student ID</th><th>Academic</th><th>Resolved</th><th>Acc.</th><th>Clar.</th><th>Tone</th><th>By</th></tr></thead>
+              <thead><tr><th>Time</th><th>Student ID</th><th>Type</th><th>Resolved</th><th>Acc.</th><th>Clar.</th><th>Tone</th><th>By</th></tr></thead>
               <tbody>{reviews.map((c: any) => <tr key={c.id}>
-                <td>{fmtTime(c.created_at)}</td><td>{c.chat_ref}</td><td>{c.is_academic == null ? '—' : c.is_academic ? 'Yes' : 'No'}</td><td>{c.resolved == null ? '—' : c.resolved ? 'Yes' : 'No'}</td>
+                <td>{fmtTime(c.created_at)}</td><td>{c.chat_ref}</td><td className="whitespace-nowrap">{chatTypeLabel(c)}</td><td>{c.resolved == null ? '—' : c.resolved ? 'Yes' : 'No'}</td>
                 <td>{c.accuracy ?? '—'}</td><td>{c.clarity ?? '—'}</td><td>{c.tone ?? '—'}</td><td>{people[c.sup]?.full_name?.split(' ')[0]}</td>
               </tr>)}</tbody></table></div>)}
           {reviews.filter((c: any) => c.comment).map((c: any) => <p key={'c' + c.id} className="text-xs text-slate-600 mt-1"><b>{c.chat_ref}:</b> {c.comment}</p>)}
