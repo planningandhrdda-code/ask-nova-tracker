@@ -2,7 +2,8 @@
 //  - action 'tick' (pg_cron every 5 min, header x-cron-key): daily channel picture + personal DMs
 //    (before shift, late check-in, idle: no resolved-count change / no supervisor review or update,
 //    report: shift ended but daily / final report not submitted, repeated until it is;
-//    update: supervisor's periodic update overdue by the grace minutes).
+//    update: supervisor's periodic update overdue by the grace minutes;
+//    lesson: new weekly lesson posted in the channel with its watch-by deadline).
 //  - manager actions (signed-in manager): status, slack_users, auto_link, test_dm, post_today, preview.
 // Bot token lives in slack_secret (service role only). Options in slack_config. Sent log in slack_sent.
 import { createClient, SupabaseClient } from 'npm:@supabase/supabase-js@2'
@@ -137,6 +138,20 @@ async function renderStars(db: SupabaseClient, date: string, shift: 'morning' | 
   return { png: new Resvg(svg, { fitTo: { mode: 'width', value: 1200 } }).render().asPng(), text }
 }
 
+const esc = (t: string) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+const nextSunday = (date: string) => { const d = new Date(date + 'T12:00:00Z').getUTCDay(); return addDays(date, d === 0 ? 7 : 7 - d) }
+function lessonText(l: any) {
+  const deadline = l.watch_deadline ?? nextSunday(l.released_on)
+  const desc = (l.description ?? '').trim()
+  return `<!channel> :books: *This week's lesson is out!*\n\n` +
+    `*${esc(l.title)}*\nReleased: ${dayLabel(l.released_on)}\n` +
+    (desc ? desc.split('\n').map((x: string) => `> ${esc(x)}`).join('\n') + '\n' : '') +
+    (l.link ? `\n:arrow_forward: Watch it on Ednuva: <${l.link}|Open the lesson>\n` : '\n') +
+    `\n:alarm_clock: *Deadline: finish watching the whole lesson by ${dayLabel(deadline)}.*\n` +
+    `Please start watching today. When you finish, press *I watched it* on the app (Today > This week's lesson): ${APP_URL}\n` +
+    `Your supervisor will set the discussion time on the app, and you'll see it under the lesson.`
+}
+
 type Entry = { user_id: string; work_date: string; shift: 'morning' | 'night'; start_time: string | null; end_time: string | null; work_place: string | null; p: any }
 
 async function once(db: SupabaseClient, key: string, user_id: string | null, kind: string, send: () => Promise<void>) {
@@ -144,7 +159,7 @@ async function once(db: SupabaseClient, key: string, user_id: string | null, kin
   if (!data) return false // already sent
   try { await send() } catch (e) {
     // the channel picture is retried on the next tick (e.g. bot not invited yet); DMs are logged as failed
-    if (kind === 'channel' || kind === 'stars') { await db.from('slack_sent').delete().eq('key', key); return false }
+    if (kind === 'channel' || kind === 'stars' || kind === 'lesson') { await db.from('slack_sent').delete().eq('key', key); return false }
     await db.from('slack_sent').update({ ok: false, error: String((e as Error).message ?? e).slice(0, 300) }).eq('key', key)
     return false
   }
@@ -180,6 +195,17 @@ async function tick(db: SupabaseClient, token: string, cfg: any, settings: any) 
   }
   await starsAt(cfg.stars_morning_time, 'morning')
   await starsAt(cfg.stars_night_time, 'night')
+
+  // new weekly lesson: post its details + the "watch by" deadline in the channel, once
+  if (cfg.lesson_announce) {
+    const { data: ls } = await db.from('lessons').select('*').gte('released_on', addDays(today, -7)).order('released_on')
+    for (const l of ls ?? []) {
+      const ok = await once(db, `lesson:${l.id}`, null, 'lesson', async () => {
+        await slack(token, 'chat.postMessage', { channel: cfg.channel_id, text: lessonText(l), unfurl_links: false, unfurl_media: false })
+      })
+      if (ok) out.push('lesson ' + l.title)
+    }
+  }
 
   // 2) personal reminders
   const { data: ents } = await db.from('schedule_entries')

@@ -75,7 +75,7 @@ const NUMS: [string, string, string][] = [
   ['report_every_minutes', 'Missing report: repeat every (minutes)', 'Keeps reminding until the report is submitted (stops after 24 hours).'],
 ]
 const TOGGLES: [string, string][] = [
-  ['dm_before', 'Before-shift reminder'], ['dm_late', 'Late check-in message'], ['dm_idle', '"Nothing logged" message'], ['dm_report', 'Missing report message (after the shift)'], ['dm_update', 'Supervisors: periodic update late (interval + grace from Settings)'], ['supervisors_too', 'Send the same to supervisors'],
+  ['dm_before', 'Before-shift reminder'], ['dm_late', 'Late check-in message'], ['dm_idle', '"Nothing logged" message'], ['dm_report', 'Missing report message (after the shift)'], ['dm_update', 'Supervisors: periodic update late (interval + grace from Settings)'], ['lesson_announce', 'New lesson post in the channel (details + deadline)'], ['supervisors_too', 'Send the same to supervisors'],
 ]
 
 function Options() {
