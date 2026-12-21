@@ -137,6 +137,7 @@ export default function AssistantToday() {
             <div className="space-y-3 text-sm">
               <div className="font-semibold">{data.lesson.title}</div>
               <div className="text-slate-500">Released {fmtDate(data.lesson.released_on)}</div>
+              {data.lesson.description && <p dir="auto" className="whitespace-pre-wrap text-slate-700 rounded-lg bg-slate-50 border border-slate-100 p-3">{data.lesson.description}</p>}
               {data.lesson.link && <a className="text-brand-700 underline" href={data.lesson.link} target="_blank">Open lesson</a>}
               {watched ? <div className="text-emerald-700 flex items-center gap-2"><CheckCircle2 size={16} /> You marked it as watched</div> :
                 <button className="btn-primary" onClick={() => run(() => supabase.from('lesson_views').insert({ lesson_id: data.lesson.id, user_id: me.id }), 'Marked as watched.')}>I watched it</button>}

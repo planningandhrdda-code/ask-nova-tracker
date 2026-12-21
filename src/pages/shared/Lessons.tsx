@@ -51,6 +51,7 @@ export default function Lessons() {
             <Card key={l.id} title={<span>{l.title} <span className="text-slate-400 font-normal text-sm">· {fmtDate(l.released_on)}</span></span>}
               actions={isManager ? <button className="btn-secondary !py-1" onClick={() => setEditLesson(l)}><Pencil size={14} /> Edit</button>
                 : !sessions.length && <button className="btn-primary !py-1" onClick={() => setPlanFor({ lesson: l })}><CalendarClock size={14} /> Schedule discussion</button>}>
+              {l.description && <p dir="auto" className="text-sm text-slate-600 whitespace-pre-wrap mb-4 -mt-1">{l.description}</p>}
               <div className="grid lg:grid-cols-2 gap-6 text-sm">
                 <div>
                   <div className="label">Watched</div>
@@ -84,15 +85,17 @@ export default function Lessons() {
 }
 
 function AddLesson({ open, lesson, onClose, onDone }: any) {
-  const [v, setV] = useState(lesson ? { title: lesson.title ?? '', link: lesson.link ?? '', released_on: lesson.released_on } : { title: '', link: '', released_on: todayCairo() })
+  const [v, setV] = useState(lesson ? { title: lesson.title ?? '', description: lesson.description ?? '', link: lesson.link ?? '', released_on: lesson.released_on } : { title: '', description: '', link: '', released_on: todayCairo() })
   const [err, setErr] = useState<string | null>(null)
   return (
     <Modal open={open} onClose={onClose} title={lesson ? 'Edit lesson' : 'Add weekly lesson'}>
       <form className="space-y-3" onSubmit={async (e) => {
         e.preventDefault()
-        const { error } = lesson ? await supabase.from('lessons').update(v).eq('id', lesson.id) : await supabase.from('lessons').insert(v)
+        const row = { ...v, description: v.description.trim() || null }
+        const { error } = lesson ? await supabase.from('lessons').update(row).eq('id', lesson.id) : await supabase.from('lessons').insert(row)
         if (error) setErr(error.message); else onDone() }}>
         <Field label="Title"><input className="input" required value={v.title} onChange={(e) => setV({ ...v, title: e.target.value })} /></Field>
+        <Field label="Description (shown to the assistants)"><textarea className="input min-h-28" dir="auto" placeholder="What the lesson covers, what to focus on, questions to think about…" value={v.description} onChange={(e) => setV({ ...v, description: e.target.value })} /></Field>
         <Field label="Link"><input className="input" value={v.link} onChange={(e) => setV({ ...v, link: e.target.value })} /></Field>
         <Field label="Released on"><input className="input" type="date" value={v.released_on} onChange={(e) => setV({ ...v, released_on: e.target.value })} /></Field>
         <ErrorBox error={err} /><button className="btn-primary">{lesson ? 'Save changes' : 'Add'}</button>
