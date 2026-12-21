@@ -53,12 +53,12 @@ export default function Lessons() {
                 : !sessions.length && <button className="btn-primary !py-1" onClick={() => setPlanFor({ lesson: l })}><CalendarClock size={14} /> Schedule discussion</button>}>
               {l.description && <p dir="auto" className="text-sm text-slate-600 whitespace-pre-wrap mb-4 -mt-1">{l.description}</p>}
               <div className="grid lg:grid-cols-2 gap-6 text-sm">
-                <div>
+                <div className="min-w-0">
                   <div className="label">Who watched the lesson</div>
                   <WatchedBox pool={pool} views={l.lesson_views} />
                   {l.link && <a href={l.link} target="_blank" className="btn-secondary !py-1.5 mt-3 inline-flex">Open lesson</a>}
                 </div>
-                <div>
+                <div className="min-w-0">
                   <div className="label">Discussion sessions</div>
                   {isManager ? <PlanTable sessions={sessions} supervisors={supervisors} assistants={assistants} people={people} />
                     : !sessions.length ? <p className="text-slate-400">Not scheduled yet. Press "Schedule discussion" to tell your group when it will be.</p>
@@ -239,22 +239,31 @@ const supName = (people: any, id: string) => people[id]?.full_name ?? '—'
 const overdue = (s: any) => s.status === 'scheduled' && new Date(s.held_at) < new Date()
 
 // Manager: for one lesson, when each supervisor will hold (or held) the discussion.
-function PlanTable({ sessions, supervisors, assistants, people }: any) {
+export function PlanTable({ sessions, supervisors, assistants }: any) {
   const withGroup = supervisors.filter((s: any) => assistants.some((a: any) => a.discussion_supervisor_id === s.id))
+  const row = (key: string, name: string, badge: any, line: string) => (
+    <li key={key} className="flex items-center gap-3 py-2.5 min-w-0">
+      <div className="min-w-0 flex-1">
+        <div className="font-medium truncate">{name}</div>
+        <div className="text-xs text-slate-500 truncate">{line}</div>
+      </div>
+      <div className="shrink-0">{badge}</div>
+    </li>
+  )
   return (
-    <div className="overflow-x-auto"><table className="tbl text-xs">
-      <thead><tr><th>Supervisor</th><th>Discussion time</th><th>Status</th><th>Attended</th></tr></thead>
-      <tbody>{withGroup.map((sup: any) => {
+    <ul className="divide-y divide-slate-100 rounded-xl border border-slate-200 px-3">
+      {withGroup.map((sup: any) => {
         const ss = sessions.filter((x: any) => x.supervisor_id === sup.id)
         const group = assistants.filter((a: any) => a.discussion_supervisor_id === sup.id).length
-        if (!ss.length) return <tr key={sup.id}><td className="font-medium whitespace-nowrap">{sup.full_name}</td><td className="text-slate-400">—</td><td><Badge tone="amber">Not scheduled</Badge></td><td>—</td></tr>
+        if (!ss.length) return row(sup.id, sup.full_name, <Badge tone="amber">Not scheduled</Badge>, `Group of ${group}`)
         return ss.map((s: any) => {
           const att = s.discussion_attendance
-          return <tr key={s.id}><td className="font-medium whitespace-nowrap">{sup.full_name}</td><td className="whitespace-nowrap">{fmtDateTime(s.held_at)}</td>
-            <td>{s.status === 'done' ? <Badge tone="green">Done · logged</Badge> : overdue(s) ? <Badge tone="red">Time passed · not logged</Badge> : <Badge tone="blue">Scheduled</Badge>}</td>
-            <td>{s.status === 'done' ? `${att.filter((a: any) => a.attended).length}/${att.length}` : `group of ${group}`}</td></tr>
+          return row(s.id, sup.full_name,
+            s.status === 'done' ? <Badge tone="green">Done</Badge> : overdue(s) ? <Badge tone="red">Not logged</Badge> : <Badge tone="blue">Scheduled</Badge>,
+            `${fmtDateTime(s.held_at)} · ${s.status === 'done' ? `attended ${att.filter((a: any) => a.attended).length}/${att.length}` : `group of ${group}`}`)
         })
-      })}</tbody></table></div>
+      })}
+    </ul>
   )
 }
 
