@@ -54,10 +54,9 @@ export default function Lessons() {
               {l.description && <p dir="auto" className="text-sm text-slate-600 whitespace-pre-wrap mb-4 -mt-1">{l.description}</p>}
               <div className="grid lg:grid-cols-2 gap-6 text-sm">
                 <div>
-                  <div className="label">Watched</div>
-                  <div className="flex items-center gap-3 mb-2"><div className="flex-1 h-2 rounded-full bg-slate-100"><div className="h-2 rounded-full bg-emerald-500" style={{ width: `${pct(pool.length - notWatched.length, pool.length)}%` }} /></div><span className="font-semibold">{pool.length - notWatched.length}/{pool.length}</span></div>
-                  {notWatched.length > 0 && <p className="text-slate-500">Not marked yet: {notWatched.map((a) => a.full_name).join(', ')}</p>}
-                  {l.link && <a href={l.link} target="_blank" className="text-brand-700 underline text-sm">Open lesson</a>}
+                  <div className="label">Who watched the lesson</div>
+                  <WatchedBox pool={pool} views={l.lesson_views} />
+                  {l.link && <a href={l.link} target="_blank" className="btn-secondary !py-1.5 mt-3 inline-flex">Open lesson</a>}
                 </div>
                 <div>
                   <div className="label">Discussion sessions</div>
@@ -81,6 +80,45 @@ export default function Lessons() {
       {planFor && <PlanModal key={planFor.session?.id ?? planFor.lesson?.id ?? 'new'} lesson={planFor.lesson} session={planFor.session} lessons={data.lessons}
         onClose={() => setPlanFor(null)} onDone={(m: string) => { setPlanFor(null); setMsg(m); reload() }} />}
     </>
+  )
+}
+
+export function WatchedBox({ pool, views }: { pool: any[]; views: any[] }) {
+  const [show, setShow] = useState<'yes' | 'no' | null>(null)
+  const at = new Map(views.map((v: any) => [v.user_id, v.watched_at]))
+  const yes = pool.filter((a) => at.has(a.id)).sort((a, b) => a.full_name.localeCompare(b.full_name))
+  const no = pool.filter((a) => !at.has(a.id)).sort((a, b) => a.full_name.localeCompare(b.full_name))
+  const p = pct(yes.length, pool.length)
+  const tile = (k: 'yes' | 'no', n: number, label: string, on: string, off: string) => (
+    <button type="button" onClick={() => setShow(show === k ? null : k)}
+      className={`flex-1 min-w-0 rounded-xl border-2 px-3 py-2.5 text-left transition ${show === k ? on : off}`}>
+      <div className="text-2xl font-bold leading-none">{n}</div>
+      <div className="text-xs font-semibold mt-1 flex items-center gap-1">{label}<span className="ml-auto opacity-60">{show === k ? '\u25B2' : '\u25BC'}</span></div>
+    </button>
+  )
+  const list = show === 'yes' ? yes : show === 'no' ? no : []
+  return (
+    <div>
+      <div className="flex items-center gap-3 mb-3">
+        <div className="flex-1 h-2.5 rounded-full bg-slate-100 overflow-hidden"><div className="h-full rounded-full bg-emerald-500" style={{ width: `${p}%` }} /></div>
+        <span className="text-xs font-semibold text-slate-500 shrink-0">{p}% of {pool.length}</span>
+      </div>
+      <div className="flex gap-2">
+        {tile('yes', yes.length, 'Watched', 'border-emerald-500 bg-emerald-50 text-emerald-800', 'border-emerald-200 bg-white text-emerald-700')}
+        {tile('no', no.length, 'Not watched', 'border-amber-500 bg-amber-50 text-amber-800', 'border-amber-200 bg-white text-amber-700')}
+      </div>
+      {show && (
+        <div className="mt-3 rounded-xl border border-slate-200 bg-slate-50 p-3">
+          {!list.length ? <p className="text-slate-400 text-sm">{show === 'yes' ? 'Nobody yet.' : 'Everyone watched it.'}</p>
+            : <ul className="grid sm:grid-cols-2 gap-x-4 gap-y-1.5">{list.map((a, i) => (
+                <li key={a.id} className="flex items-baseline gap-2 min-w-0">
+                  <span className="text-xs text-slate-400 w-5 shrink-0 text-right">{i + 1}.</span>
+                  <span className="truncate">{a.full_name}</span>
+                  {show === 'yes' && <span className="ml-auto text-xs text-slate-400 shrink-0">{fmtDateTime(at.get(a.id))}</span>}
+                </li>))}</ul>}
+        </div>
+      )}
+    </div>
   )
 }
 
