@@ -54,7 +54,9 @@ export default function SupervisorShift() {
     const assigned: Record<string, string> = Object.fromEntries((asg.data ?? []).filter((x: any) => !finished.has(x.supervisor_id)).map((x: any) => [x.assistant_id, x.supervisor_id]))
     const otherSups = (sups.data ?? []).map((x: any) => x.supervisor_id).filter((id: string) => id !== me.id && !finished.has(id))
     const others = (sups.data ?? []).filter((x: any) => x.supervisor_id !== me.id)
-    return { ss, onShift, assigned, otherSups, others, teamRecs, split, att: att.data ?? [], reps: reps.data ?? [], live: lc.data ?? [], updates, records, spots, settings: settings.data }
+    // Who took each assistant before any hand-over (to tell inherited assistants apart).
+    const takenFirst: Record<string, string> = Object.fromEntries((asg.data ?? []).map((x: any) => [x.assistant_id, x.supervisor_id]))
+    return { ss, onShift, assigned, takenFirst, finished: [...finished], otherSups, others, teamRecs, split, att: att.data ?? [], reps: reps.data ?? [], live: lc.data ?? [], updates, records, spots, settings: settings.data }
   }, [workDate, shift])
 
   async function run(fn: () => PromiseLike<{ error: any }>, msg: string) {
@@ -101,6 +103,10 @@ export default function SupervisorShift() {
   const chatsReviewed = data.records.reduce((s: number, r: any) => s + r.chat_reviews.length, 0)
   // My assistants = the ones I took, plus anyone no supervisor has taken yet
   const mine = onShift.filter((id) => !data.assigned[id] || data.assigned[id] === me.id)
+  // Assistants handed over to me because their supervisor already left (final report sent).
+  const inheritedFrom = (id: string) => data.finished.includes(data.takenFirst[id]) ? data.takenFirst[id] : null
+  // On a normal (not time-split) shift, my numbers count only my own assistants, not the ones handed over at the end.
+  const own = data.split ? mine : mine.filter((id) => !inheritedFrom(id))
   const notSupervised = mine.filter((id) => !supervised.has(id))
 
   return (
@@ -112,10 +118,10 @@ export default function SupervisorShift() {
       <div className="grid grid-cols-2 lg:grid-cols-5 gap-3 mb-6">
         <Stat label="Checked in" value={fmtTime(ss.check_in_at)} hint={shiftBadge(shift)} />
         <Stat label="Updates sent" value={data.updates.length} hint={`Last ${sinceLast} min ago`} tone={overdue ? 'bad' : 'default'} />
-        <Stat label="Assistants covered (50%)" hint="At least half of their resolved chats reviewed" value={`${mine.filter((id) => supervised.has(id)).length}/${mine.length}`} tone={notSupervised.length ? 'warn' : 'good'} />
+        <Stat label="Assistants covered (50%)" hint="At least half of their resolved chats reviewed" value={`${own.filter((id) => supervised.has(id)).length}/${own.length}`} tone={own.some((id) => !supervised.has(id)) ? 'warn' : 'good'} />
         {data.split
           ? <Stat label="Chats reviewed / resolved" value={`${chatsReviewed}/${mine.reduce((t: number, id: string) => t + (data.split!.find((x: any) => x.assistant_id === id)?.resolved ?? 0), 0)}`} hint={`reviewed by you / resolved in your hours (${coverLabel(ss)})`} />
-          : <Stat label="Chats reviewed / resolved" value={`${chatsReviewed}/${mine.reduce((t: number, id: string) => t + (resolvedOf(id) ?? 0), 0)}`} hint="reviewed by you / resolved by your assistants" />}
+          : <Stat label="Chats reviewed / resolved" value={`${chatsReviewed}/${own.reduce((t: number, id: string) => t + (resolvedOf(id) ?? 0), 0)}`} hint={`reviewed by you / resolved by your assistants${own.length < mine.length ? ' (handed-over assistants not counted)' : ''}`} />}
         <Stat label="Final report" value={done ? 'Submitted' : 'Pending'} tone={done ? 'good' : 'warn'} />
       </div>
       {overdue && <div className="rounded-lg bg-rose-50 text-rose-700 px-4 py-3 mb-6 flex items-center gap-2"><AlertTriangle size={18} /> Your periodic update is overdue. Send one now.</div>}
@@ -144,7 +150,7 @@ export default function SupervisorShift() {
                 const got = recs.filter((r: any) => r.acknowledged_at).length
                 const isOpen = openA === id
                 return <Fragment key={id}><tr className="cursor-pointer" onClick={() => setOpenA(isOpen ? null : id)}>
-                  <td className="font-medium"><span className="inline-flex items-center gap-1">{isOpen ? <ChevronDown size={14} className="text-slate-400" /> : <ChevronRight size={14} className="text-slate-400" />}{people[id]?.full_name}</span>{!data.assigned[id] && <span className="ml-1 text-[10px] text-slate-400">(not taken)</span>}</td>
+                  <td className="font-medium"><span className="inline-flex items-center gap-1">{isOpen ? <ChevronDown size={14} className="text-slate-400" /> : <ChevronRight size={14} className="text-slate-400" />}{people[id]?.full_name}</span>{inheritedFrom(id) ? <span className="ml-1 text-[10px] text-slate-400">(from {people[inheritedFrom(id)!]?.full_name?.split(' ')[0]})</span> : !data.assigned[id] && <span className="ml-1 text-[10px] text-slate-400">(not taken)</span>}</td>
                   <td>{(() => { const n = reviewedOf(id); void recs
                     return <Badge tone={isCovered(n, resolvedOf(id)) ? 'green' : n ? 'amber' : 'red'}>{reviewLabel(n, resolvedOf(id))}</Badge> })()}</td>
                   <td>{recs.length ? <Badge tone={got === recs.length ? 'green' : got ? 'amber' : 'red'}>{got}/{recs.length}</Badge> : <span className="text-slate-400">—</span>}</td>
