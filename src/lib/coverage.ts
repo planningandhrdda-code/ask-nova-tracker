@@ -18,10 +18,13 @@ export type ChatType = 'academic' | 'exam' | 'other'
 export const chatTypeOf = (c: { chat_type?: string | null; is_academic?: boolean | null }): ChatType | null =>
   (c.chat_type as ChatType) ?? (c.is_academic == null ? null : c.is_academic ? 'academic' : 'other')
 export const CHAT_TYPE_LABEL: Record<ChatType, string> = { academic: 'Academic question', exam: 'Exam correction', other: 'Other' }
-export const chatTypeLabel = (c: any) => { const t = chatTypeOf(c); return t ? CHAT_TYPE_LABEL[t] : '—' }
+export const chatTypeLabel = (c: any) => { const t = chatTypeOf(c); return !t ? '—' : t === 'exam' && c.exam_corrected != null ? `${CHAT_TYPE_LABEL[t]} · ${c.exam_corrected ? 'corrected' : 'not corrected'}` : CHAT_TYPE_LABEL[t] }
 /** "Academic 80 · Non-academic 30 (exam correction 12)" */
 export function chatTypeCounts(reviews: any[]) {
   const t = reviews.map(chatTypeOf)
   const ac = t.filter((x) => x === 'academic').length, ex = t.filter((x) => x === 'exam').length, ot = t.filter((x) => x === 'other').length
-  return { academic: ac, nonAcademic: ex + ot, exam: ex, text: `Academic ${ac} · Non-academic ${ex + ot} (exam correction ${ex})` }
+  const corrected = reviews.filter((c, i) => t[i] === 'exam' && c.exam_corrected === true).length
+  const notCorrected = reviews.filter((c, i) => t[i] === 'exam' && c.exam_corrected === false).length
+  return { academic: ac, nonAcademic: ex + ot, exam: ex, corrected, notCorrected,
+    text: `Academic ${ac} · Non-academic ${ex + ot} (exam correction ${ex}${ex ? `: ${corrected} corrected, ${notCorrected} not corrected` : ''})` }
 }

@@ -295,8 +295,8 @@ function UpdateForm({ onShift, att, people, shiftId, onDone, interval, sinceLast
   )
 }
 
-type ChatRow = { chat_ref: string; chat_type: ChatType | null; resolved: boolean | null; accuracy: number | null; clarity: number | null; tone: number | null; comment: string }
-const blank = (): ChatRow => ({ chat_ref: '', chat_type: null, resolved: null, accuracy: null, clarity: null, tone: null, comment: '' })
+type ChatRow = { chat_ref: string; chat_type: ChatType | null; exam_corrected: boolean | null; resolved: boolean | null; accuracy: number | null; clarity: number | null; tone: number | null; comment: string }
+const blank = (): ChatRow => ({ chat_ref: '', chat_type: null, exam_corrected: null, resolved: null, accuracy: null, clarity: null, tone: null, comment: '' })
 
 function ReviewModal({ open, initial, shiftId, assistants, people, onClose, onDone }: any) {
   const [assistant, setAssistant] = useState('')
@@ -312,11 +312,13 @@ function ReviewModal({ open, initial, shiftId, assistants, people, onClose, onDo
         e.preventDefault(); setErr(null)
         if (chats.some((c) => !c.chat_ref.trim())) return setErr('Every reviewed chat needs the Student ID.')
         if (chats.some((c) => c.chat_type == null)) return setErr('Choose the type (Academic question / Exam correction / Other) for every chat.')
+        const noExam = chats.findIndex((c) => c.chat_type === 'exam' && c.exam_corrected == null)
+        if (noExam >= 0) return setErr(`Chat ${noExam + 1} is an exam correction: choose Corrected or Not corrected.`)
         const missing = chats.findIndex((c) => c.chat_type === 'academic' && (c.accuracy == null || c.clarity == null || c.tone == null))
         if (missing >= 0) return setErr(`Chat ${missing + 1} is an academic question: rate Scientific accuracy, Clarity and Tone.`)
         const { data: rec, error } = await supabase.from('supervision_records').insert({ supervisor_shift_id: shiftId, assistant_id: assistant, notes: notes || null, issues: issues || null }).select().single()
         if (error) return setErr(error.message)
-        const { error: e2 } = await supabase.from('chat_reviews').insert(chats.map((c) => ({ ...c, is_academic: c.chat_type === 'academic', ...(c.chat_type === 'exam' ? { accuracy: null, clarity: null, tone: null } : {}), record_id: rec.id, comment: c.comment || null })))
+        const { error: e2 } = await supabase.from('chat_reviews').insert(chats.map((c) => ({ ...c, is_academic: c.chat_type === 'academic', ...(c.chat_type === 'exam' ? { accuracy: null, clarity: null, tone: null } : { exam_corrected: null }), record_id: rec.id, comment: c.comment || null })))
         if (e2) return setErr(e2.message)
         onDone()
       }}>
@@ -336,6 +338,13 @@ function ReviewModal({ open, initial, shiftId, assistants, people, onClose, onDo
               ))}
             </div>
             {c.chat_type && <div className={`text-xs ${c.chat_type === 'academic' ? 'text-emerald-700' : 'text-slate-500'}`}>{c.chat_type === 'academic' ? 'Academic question: ratings are required.' : c.chat_type === 'exam' ? 'Exam correction: no ratings needed.' : 'Other: ratings are optional.'}</div>}
+            {c.chat_type === 'exam' && <div className="flex flex-wrap items-center gap-2">
+              <span className="label !mb-0 mr-1">Exam *</span>
+              {[true, false].map((v) => (
+                <button key={String(v)} type="button" onClick={() => upd(i, 'exam_corrected', v)}
+                  className={`rounded-lg border px-3 py-1.5 text-sm font-medium ${c.exam_corrected === v ? (v ? 'bg-emerald-600 border-emerald-600 text-white' : 'bg-rose-600 border-rose-600 text-white') : 'border-slate-300 text-slate-600 hover:bg-slate-50'}`}>{v ? 'Corrected' : 'Not corrected'}</button>
+              ))}
+            </div>}
             {c.chat_type !== 'exam' && <div className="flex flex-wrap gap-4">
               <Rating label={`Scientific accuracy${c.chat_type === 'academic' ? ' *' : ''}`} value={c.accuracy} onChange={(v) => upd(i, 'accuracy', v)} />
               <Rating label={`Clarity${c.chat_type === 'academic' ? ' *' : ''}`} value={c.clarity} onChange={(v) => upd(i, 'clarity', v)} />
