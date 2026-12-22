@@ -22,11 +22,12 @@ export default function TeamSchedule() {
   const [msg, setMsg] = useState<string | null>(null)
 
   const { data, loading, reload } = useLoad(async () => {
-    const [e, s] = await Promise.all([
+    const [e, s, lw] = await Promise.all([
       supabase.from('schedule_entries').select('*').gte('work_date', dates[0]).lte('work_date', dates[6]),
       supabase.from('app_settings').select('min_per_shift, morning_capacity, night1_capacity, night3_capacity').single(),
+      supabase.from('low_shift_requests').select('user_id, status, shifts, reason').eq('week_start', dates[0]),
     ])
-    return { entries: e.data ?? [], min: s.data?.min_per_shift ?? 3, cap: { morning: s.data?.morning_capacity ?? 0, night1: s.data?.night1_capacity ?? 0, night3: s.data?.night3_capacity ?? 0 } as Record<string, number> }
+    return { low: (lw.data ?? []) as any[], entries: e.data ?? [], min: s.data?.min_per_shift ?? 3, cap: { morning: s.data?.morning_capacity ?? 0, night1: s.data?.night1_capacity ?? 0, night3: s.data?.night3_capacity ?? 0 } as Record<string, number> }
   }, [start])
 
   if (loading || team.loading || !data) return <Loading />
@@ -155,7 +156,8 @@ export default function TeamSchedule() {
           <div className="mt-4 rounded-xl border border-rose-200 bg-rose-50 p-4">
             <div className="font-semibold text-rose-700 text-sm mb-2">⚠ {low.length} assistant{low.length > 1 ? 's' : ''} chose fewer than {MIN_SHIFTS} shifts this week</div>
             <div className="flex flex-wrap gap-2">{low.map(({ p, k }) => (
-              <span key={p.id} className="rounded-full bg-white border border-rose-200 px-3 py-1 text-xs"><b>{p.full_name}</b> <span className={k === 0 ? 'text-rose-600' : 'text-amber-700'}>{k === 0 ? 'no shifts' : `${k} shift${k > 1 ? 's' : ''}`}</span></span>
+              <span key={p.id} title={data.low.find((x) => x.user_id === p.id)?.reason ?? ''} className="rounded-full bg-white border border-rose-200 px-3 py-1 text-xs"><b>{p.full_name}</b> <span className={k === 0 ? 'text-rose-600' : 'text-amber-700'}>{k === 0 ? 'no shifts' : `${k} shift${k > 1 ? 's' : ''}`}</span>
+                {(() => { const r = data.low.find((x) => x.user_id === p.id && x.shifts === k); return r ? <span className={`ml-1 font-semibold ${r.status === 'approved' ? 'text-emerald-600' : r.status === 'rejected' ? 'text-rose-600' : 'text-amber-600'}`}>· {r.status === 'pending' ? 'request waiting' : r.status}</span> : null })()}</span>
             ))}</div>
           </div>
         ) : <div className="mt-4 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-700">✓ Every assistant chose at least {MIN_SHIFTS} shifts this week.</div>

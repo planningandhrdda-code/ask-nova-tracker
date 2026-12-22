@@ -3,18 +3,24 @@ import { supabase } from '../../lib/supabase'
 import { useAuth } from '../../lib/auth'
 import { byId, useLoad, useTeam } from '../../lib/hooks'
 import { Badge, Card, Empty, Loading, PageHeader, shiftBadge } from '../../lib/ui'
-import { fmtDate, fmtDateTime } from '../../lib/time'
+import { addDays, fmtDate, fmtDateTime } from '../../lib/time'
 
 export default function Requests() {
   const { profile } = useAuth()
   const team = useTeam()
   const people = byId(team.data)
   const { data, loading, reload } = useLoad(async () => {
-    const [s, c] = await Promise.all([
+    const [s, c, l] = await Promise.all([
       supabase.from('schedule_change_requests').select('*').order('created_at', { ascending: false }).limit(100),
       supabase.from('report_corrections').select('*, assistant_daily_reports(*)').order('created_at', { ascending: false }).limit(100),
+      supabase.from('low_shift_requests').select('*').order('created_at', { ascending: false }).limit(60),
     ])
-    return { sched: s.data ?? [], corr: c.data ?? [] }
+    const low = l.data ?? []
+    // The shifts each of them chose that week, to show next to the request.
+    const weeks = [...new Set(low.map((x: any) => x.week_start))].sort()
+    const ent = weeks.length ? (await supabase.from('schedule_entries').select('user_id, work_date, shift, end_time').in('user_id', [...new Set(low.map((x: any) => x.user_id))])
+      .gte('work_date', weeks[0]).lte('work_date', addDays(weeks[weeks.length - 1], 6))).data ?? [] : []
+    return { sched: s.data ?? [], corr: c.data ?? [], low, ent }
   })
   if (loading || !data) return <Loading />
 
@@ -33,6 +39,11 @@ export default function Requests() {
     await supabase.from('schedule_change_requests').update({ status: ok ? 'approved' : 'rejected', reviewed_by: profile!.id, reviewed_at: new Date().toISOString() }).eq('id', r.id); pendingChanged()
     reload()
   }
+  async function decideLow(r: any, ok: boolean) {
+    const { error } = await supabase.from('low_shift_requests').update({ status: ok ? 'approved' : 'rejected', reviewed_by: profile!.id, reviewed_at: new Date().toISOString() }).eq('id', r.id)
+    if (error) window.alert(error.message)
+    pendingChanged(); reload()
+  }
   async function decideCorrection(c: any, ok: boolean) {
     await supabase.from('report_corrections').update({ status: ok ? 'approved' : 'rejected' }).eq('id', c.id); pendingChanged()
     reload()
@@ -42,6 +53,17 @@ export default function Requests() {
   return (
     <>
       <PageHeader title="Requests" subtitle="Schedule changes and report corrections waiting for you." />
+      <Card title="Fewer than 3 shifts" className="mb-6">
+        {!data.low.length ? <Empty>None.</Empty> : (
+          <div className="overflow-x-auto -m-5"><table className="tbl"><thead><tr><th>Sent</th><th>Name</th><th>Week of</th><th>Shifts chosen</th><th>Reason</th><th>Status</th></tr></thead>
+            <tbody>{data.low.map((r: any) => { const mine = data.ent.filter((e: any) => e.user_id === r.user_id && e.work_date >= r.week_start && e.work_date <= addDays(r.week_start, 6) && e.shift !== 'off').sort((a: any, b: any) => a.work_date.localeCompare(b.work_date))
+              return <tr key={r.id}><td>{fmtDateTime(r.created_at)}</td><td className="font-medium">{people[r.user_id]?.full_name}</td><td>{fmtDate(r.week_start)}</td>
+              <td><b className="text-rose-600">{r.shifts}</b><div className="mt-1 flex flex-wrap gap-1">{mine.map((e: any, i: number) => <span key={i} className="whitespace-nowrap text-xs text-slate-500">{fmtDate(e.work_date)} {shiftBadge(e.shift)}{e.shift === 'night' && e.end_time && <> {e.end_time.slice(0, 2) === '01' ? '1 AM' : '3 AM'}</>}</span>)}</div></td>
+              <td dir="auto">{r.reason}</td>
+              <td>{r.status === 'pending' ? <div className="flex gap-1"><button className="btn-primary !py-1 !px-2" onClick={() => decideLow(r, true)}>Approve</button><button className="btn-secondary !py-1 !px-2" onClick={() => decideLow(r, false)}>Reject</button></div> : <Badge tone={tone(r.status)}>{r.status}</Badge>}</td></tr> })}</tbody></table></div>
+        )}
+        <p className="text-xs text-slate-400 mt-6">Assistants who save fewer than 3 shifts in a week must write a reason; it comes here. They get a notification when you decide. Rejected = they must add shifts.</p>
+      </Card>
       <Card title="Schedule change requests" className="mb-6">
         {!data.sched.length ? <Empty>None.</Empty> : (
           <div className="overflow-x-auto -m-5"><table className="tbl"><thead><tr><th>Sent</th><th>Name</th><th>Day</th><th>From</th><th>To</th><th>Reason</th><th>Status</th></tr></thead>

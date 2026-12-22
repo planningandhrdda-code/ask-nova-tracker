@@ -10,6 +10,7 @@ const SLOTS: { k: Slot; label: string }[] = [
   { k: 'morning', label: 'Morning' }, { k: 'night1', label: 'Night 1AM' }, { k: 'night3', label: 'Night 3AM' },
 ]
 
+const MIN_SHIFTS = 3
 const OPTIONS = [
   { v: 'off', label: 'Off' },
   { v: 'morning', label: 'Morning' },
@@ -35,13 +36,15 @@ export default function MySchedule() {
   const [draft, setDraft] = useState<Record<string, string>>({})
   const [ends, setEnds] = useState<Record<string, string>>({})
   const [req, setReq] = useState<{ date: string; from: string } | null>(null)
+  const [lowReason, setLowReason] = useState('')
 
   const { data, loading, reload } = useLoad(async () => {
-    const [e, r, s, c] = await Promise.all([
+    const [e, r, s, c, lw] = await Promise.all([
       supabase.from('schedule_entries').select('*').eq('user_id', me.id).gte('work_date', dates[0]).lte('work_date', dates[6]),
       supabase.from('schedule_change_requests').select('*').eq('user_id', me.id).order('created_at', { ascending: false }).limit(10),
       supabase.from('app_settings').select('*').single(),
       supabase.rpc('shift_counts', { p_from: dates[0], p_to: dates[6] }),
+      supabase.from('low_shift_requests').select('*').eq('user_id', me.id).eq('week_start', dates[0]).maybeSingle(),
     ])
     const taken: Record<string, number> = {}
     for (const x of (c.data ?? []) as any[]) taken[`${x.work_date}|${x.slot}`] = x.taken
@@ -56,8 +59,8 @@ export default function MySchedule() {
     }
     // Office team works every morning except Friday: start them with that when nothing is saved yet.
     if (office && !(e.data ?? []).length) dates.forEach((d, i) => { map[d] = i === 6 ? 'off' : 'office' })
-    setDraft(map); setEnds(endMap)
-    return { entries: e.data ?? [], requests: r.data ?? [], settings: s.data, taken }
+    setDraft(map); setEnds(endMap); setLowReason(lw.data?.reason ?? '')
+    return { entries: e.data ?? [], requests: r.data ?? [], settings: s.data, taken, low: lw.data as any }
   }, [start])
 
   if (loading || !data) return <Loading />
@@ -81,11 +84,16 @@ export default function MySchedule() {
   const hasCaps = me.role === 'assistant' && !office && SLOTS.some((x) => cap[x.k] > 0)
   const startTime = (sh: string, place?: string) => sh === 'night' ? '20:00' : place === 'office' || (!place && me.category === 'on_ground') ? '10:00' : '09:00'
 
+  const shiftCount = () => editable ? dates.reduce((t, d) => t + (draft[d] === 'both' ? 2 : draft[d] && draft[d] !== 'off' ? 1 : 0), 0) : data!.entries.filter((x: any) => x.shift !== 'off').length
   async function save() {
     setErr(null); setMsg(null)
     const nights = dates.filter((d) => draft[d] === 'night' || draft[d] === 'both')
     const ruleErr = isSup ? null : nightRule(nights.map((d) => ends[d]), nights.map((d) => isFull(d, 'night3')))
     if (ruleErr) return setErr(ruleErr)
+    // Fewer than 3 shifts: allowed only as a request to the manager, with a reason.
+    const k = shiftCount()
+    const low = me.role === 'assistant' && k < MIN_SHIFTS
+    if (low && !lowReason.trim()) return setErr(`You chose ${k} shift${k === 1 ? '' : 's'}. Write why under the schedule, then save again. It goes to the manager to approve.`)
     const del = await supabase.from('schedule_entries').delete().eq('user_id', me.id).eq('approved', false).gte('work_date', dates[0]).lte('work_date', dates[6])
     if (del.error) return setErr(del.error.message)
     const rows: any[] = []
@@ -96,8 +104,15 @@ export default function MySchedule() {
       const shifts = v === 'both' ? ['morning', 'night'] : [v]
       for (const sh of shifts) rows.push({ user_id: me.id, work_date: d, shift: sh, start_time: sh === 'off' ? null : startTime(sh), end_time: sh === 'night' ? (isSup ? '03:00' : ends[d] ?? '03:00') : sh === 'morning' ? '18:00' : null })
     }
-    const { error } = await supabase.from('schedule_entries').insert(rows)
-    if (error) setErr(error.message); else { setMsg('Schedule saved. The manager will review it.'); reload() }
+    const { error } = rows.length ? await supabase.from('schedule_entries').insert(rows) : { error: null }
+    if (error) return setErr(error.message)
+    const prev = data?.low
+    if (low && !(prev?.status === 'approved' && prev.shifts === k && prev.reason === lowReason.trim())) {
+      const r = await supabase.from('low_shift_requests').upsert({ user_id: me.id, week_start: dates[0], shifts: k, reason: lowReason.trim(), status: 'pending', reviewed_by: null, reviewed_at: null }, { onConflict: 'user_id,week_start' })
+      if (r.error) return setErr(r.error.message)
+    }
+    if (!low && prev?.status === 'pending') await supabase.from('low_shift_requests').delete().eq('id', prev.id)
+    setMsg(low ? `Schedule saved. You chose fewer than ${MIN_SHIFTS} shifts, so it was sent to the manager as a request to approve or reject.` : 'Schedule saved. The manager will review it.'); reload()
   }
 
   const deadlineDay = WEEK_DAYS[(Number(data.settings?.schedule_deadline_dow ?? 4) + 1) % 7]
@@ -159,8 +174,15 @@ export default function MySchedule() {
           <p className="text-xs text-slate-500">{office ? <>Office team: you work every morning except Friday. For each day choose <b>on ground</b> (at the office, 10 AM) or <b>from home</b> (9 AM), or Off if you have a day off.</> : <>{hasCaps && <>Numbers under each day = places left / total places. Red = full, it can't be chosen. </>}{isSup ? 'Supervisors: night shifts are 8 PM – 3 AM.' : 'Night shifts: choose to finish at 1 AM or 3 AM. At least one night in every three must end at 3 AM, unless the 3 AM places are full.'}</>}</p>
           <button className="btn-primary" onClick={save}>Save schedule</button></div>}
         {me.role === 'assistant' && (() => {
-          const k = editable ? dates.reduce((t, d) => t + (draft[d] === 'both' ? 2 : draft[d] && draft[d] !== 'off' ? 1 : 0), 0) : data.entries.filter((x: any) => x.shift !== 'off').length
-          return k < 3 ? <div className="mt-3 rounded-lg bg-rose-50 border border-rose-200 text-rose-700 text-sm px-3 py-2">⚠ You chose {k} shift{k === 1 ? '' : 's'} this week. Please choose at least 3 shifts.</div> : null
+          const k = shiftCount(); const low = data.low
+          if (k >= MIN_SHIFTS) return null
+          const same = low && low.shifts === k
+          return <div className="mt-3 rounded-lg bg-rose-50 border border-rose-200 text-rose-700 text-sm px-3 py-2 space-y-2">
+            <div>⚠ You chose {k} shift{k === 1 ? '' : 's'} this week. The minimum is {MIN_SHIFTS}. Fewer shifts go to the manager as a request to approve or reject.</div>
+            {same && <div>{low.status === 'pending' ? <Badge tone="amber">Request sent · waiting for the manager</Badge> : low.status === 'approved' ? <Badge tone="green">The manager approved {k} shift{k === 1 ? '' : 's'}</Badge> : <Badge tone="red">The manager rejected it · please choose at least {MIN_SHIFTS} shifts</Badge>}</div>}
+            {editable && <label className="block"><span className="text-xs font-semibold">Why fewer than {MIN_SHIFTS} shifts? (the manager sees this)</span>
+              <textarea className="input mt-1 min-h-16 text-slate-800" dir="auto" value={lowReason} onChange={(e) => setLowReason(e.target.value)} placeholder="e.g. exams this week" /></label>}
+          </div>
         })()}
       </Card>
 

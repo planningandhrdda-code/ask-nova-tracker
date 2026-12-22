@@ -1,0 +1,5 @@
+-- Applied via Supabase MCP 2026-12-22 (low_shift_requests, capacity_assistants_only).
+-- low_shift_requests(user_id, week_start, shifts, reason, status pending|approved|rejected, reviewed_by/at), unique(user_id, week_start).
+-- RLS: own read/insert(pending)/update(back to pending)/delete(pending); staff read; manager decides.
+-- Trigger low_shift_notify: notify_managers on new/changed pending; notify(user) on approve/reject.
+-- enforce_shift_capacity now only applies to online assistants (supervisors never blocked).

@@ -11,13 +11,14 @@ export function usePending(enabled: boolean) {
     if (!enabled) return
     const head = { count: 'exact' as const, head: true }
     const load = async () => {
-      const [h, s, c, i] = await Promise.all([
+      const [h, s, c, i, l] = await Promise.all([
         supabase.from('help_requests').select('id', head).eq('status', 'open'),
         supabase.from('schedule_change_requests').select('id', head).eq('status', 'pending'),
         supabase.from('report_corrections').select('id', head).eq('status', 'pending'),
         supabase.from('incidents').select('id', head).eq('status', 'open'),
+        supabase.from('low_shift_requests').select('id', head).eq('status', 'pending'),
       ])
-      const v = { help: h.count ?? 0, schedule: s.count ?? 0, corrections: c.count ?? 0, incidents: i.count ?? 0 }
+      const v = { help: h.count ?? 0, schedule: (s.count ?? 0) + (l.count ?? 0), corrections: c.count ?? 0, incidents: i.count ?? 0 }
       setP({ ...v, total: v.help + v.schedule + v.corrections + v.incidents })
     }
     load()
