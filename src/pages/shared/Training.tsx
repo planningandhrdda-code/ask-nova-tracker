@@ -378,7 +378,7 @@ function PlanModal({ value, team, members, onClose, onDone }: { value: Partial<P
       <form className="space-y-3" onSubmit={save}>
         <Field label="Plan name"><input className="input" required dir="auto" placeholder="e.g. New assistants – January" value={v.title ?? ''} onChange={(e) => setV({ ...v, title: e.target.value })} /></Field>
         <Field label="About this plan (optional)"><textarea className="input min-h-20" dir="auto" value={v.description ?? ''} onChange={(e) => setV({ ...v, description: e.target.value })} /></Field>
-        <div className="grid grid-cols-2 gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <Field label="Starts"><input className="input" type="date" required value={v.start_date ?? ''} onChange={(e) => setV({ ...v, start_date: e.target.value })} /></Field>
           <Field label="Ends (optional)"><input className="input" type="date" value={v.end_date ?? ''} min={v.start_date} onChange={(e) => setV({ ...v, end_date: e.target.value })} /></Field>
         </div>
@@ -436,7 +436,7 @@ function ItemModal({ value, team, onClose, onDone }: { value: Partial<Item> | nu
         <Field label={ws ? 'Workshop title' : 'Session title'}><input className="input" required dir="auto" value={v.title ?? ''} onChange={(e) => setV({ ...v, title: e.target.value })} /></Field>
         <Field label={ws ? 'What is it about?' : 'What will they learn? (optional)'}><textarea className="input min-h-20" dir="auto" value={v.description ?? ''} onChange={(e) => setV({ ...v, description: e.target.value })} /></Field>
         <Field label={ws ? 'Meeting link (optional)' : 'Session link (optional)'}><input className="input" type="url" placeholder="https://…" value={v.link ?? ''} onChange={(e) => setV({ ...v, link: e.target.value })} /></Field>
-        <div className="grid grid-cols-2 gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           {!ws && <Field label="Watch it by"><input className="input" type="date" value={v.due_date ?? ''} onChange={(e) => setV({ ...v, due_date: e.target.value })} /></Field>}
           <Field label={ws ? 'Day and time' : 'Discussion day and time'}><input className="input" type="datetime-local" required={ws} value={v.discussion_at ?? ''} onChange={(e) => setV({ ...v, discussion_at: e.target.value })} /></Field>
           <Field label={ws ? 'Who presents it?' : 'Who runs the discussion?'}><select className="input" value={v.discussion_by ?? ''} onChange={(e) => setV({ ...v, discussion_by: e.target.value })}>

@@ -137,7 +137,7 @@ function AddLesson({ open, lesson, onClose, onDone }: any) {
         <Field label="Title"><input className="input" required value={v.title} onChange={(e) => setV({ ...v, title: e.target.value })} /></Field>
         <Field label="Description (shown to the assistants)"><textarea className="input min-h-28" dir="auto" placeholder="What the lesson covers, what to focus on, questions to think about…" value={v.description} onChange={(e) => setV({ ...v, description: e.target.value })} /></Field>
         <Field label="Link"><input className="input" value={v.link} onChange={(e) => setV({ ...v, link: e.target.value })} /></Field>
-        <div className="grid grid-cols-2 gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <Field label="Released on"><input className="input" type="date" required value={v.released_on} onChange={(e) => setV({ ...v, released_on: e.target.value, watch_deadline: v.watch_deadline === nextSunday(v.released_on) ? nextSunday(e.target.value) : v.watch_deadline })} /></Field>
           <Field label="Watch by (deadline)" hint="Default: the Sunday after release."><input className="input" type="date" required min={v.released_on} value={v.watch_deadline} onChange={(e) => setV({ ...v, watch_deadline: e.target.value })} /></Field>
         </div>
@@ -182,7 +182,7 @@ function LogSession({ lesson, session, group, lessons, onClose, onDone }: any) {
         if (e2) setErr(e2.message); else onDone()
       }}>
         <Field label="Session name"><input className="input" required value={title} onChange={(e) => setTitle(e.target.value)} placeholder="e.g. Week 12 discussion: Genetics" /></Field>
-        <div className="grid grid-cols-2 gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <Field label="When was it held?"><input className="input" type="datetime-local" required value={heldAt} onChange={(e) => setHeldAt(e.target.value)} /></Field>
           <Field label="Related lesson (optional)"><select className="input" value={lessonId} onChange={(e) => setLessonId(e.target.value)}><option value="">—</option>{lessons.map((l: any) => <option key={l.id} value={l.id}>{l.title}</option>)}</select></Field>
         </div>
