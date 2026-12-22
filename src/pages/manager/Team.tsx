@@ -14,25 +14,26 @@ export default function Team() {
   if (team.loading) return <Loading />
   const sups = (team.data ?? []).filter((p) => p.role === 'supervisor')
   const list = (team.data ?? []).filter((p) => show === 'all' || p.active)
-  const groups = [...['manager', 'supervisor', 'assistant']]
+  const groups = [...['manager', 'supervisor', 'assistant', 'trainee']].filter((g) => g !== 'trainee' || list.some((p) => p.role === 'trainee'))
   return (
     <>
       <PageHeader title="Team" subtitle={(() => { const act = (team.data ?? []).filter((p) => p.active && p.role === 'assistant'); const og = act.filter((p) => p.category === 'on_ground').length
-        return `${act.length} active assistants (${og} on ground · ${act.length - og} online) · ${sups.filter((s) => s.active).length} supervisors` })()}
+        const tr = (team.data ?? []).filter((p) => p.active && p.role === 'trainee').length
+        return `${act.length} active assistants (${og} on ground · ${act.length - og} online) · ${sups.filter((s) => s.active).length} supervisors${tr ? ` · ${tr} in training` : ''}` })()}
         actions={<>
           <select className="input !w-auto" value={show} onChange={(e) => setShow(e.target.value as any)}><option value="active">Active only</option><option value="all">Include inactive</option></select>
           <button className="btn-primary" onClick={() => setEdit({ role: 'assistant', category: 'online', active: true })}><Plus size={16} /> Add member</button>
         </>} />
       {msg && <Success>{msg}</Success>}
       {groups.map((g) => (
-        <Card key={g} title={g === 'manager' ? 'Academic Manager' : g === 'supervisor' ? 'Supervisors' : 'Assistants'} className="mb-6">
+        <Card key={g} title={g === 'manager' ? 'Academic Manager' : g === 'supervisor' ? 'Supervisors' : g === 'trainee' ? 'In training' : 'Assistants'} className="mb-6">
           <div className="overflow-x-auto -m-5"><table className="tbl">
-            <thead><tr><th>Name</th><th>Username</th>{g === 'assistant' && <><th>Category</th><th>Discussion group</th><th>Daily target</th></>}<th>Status</th><th /></tr></thead>
+            <thead><tr><th>Name</th><th>Username</th>{(g === 'assistant' || g === 'trainee') && <><th>Category</th><th>Discussion group</th><th>Daily target</th></>}<th>Status</th><th /></tr></thead>
             <tbody>{list.filter((p) => p.role === g).map((p) => (
               <tr key={p.id}>
-                <td className="font-medium">{p.full_name} {p.is_newcomer && <Badge tone="purple">New</Badge>}</td><td className="text-slate-500">{p.username}</td>
-                {g === 'assistant' && <><td>{categoryLabel(p.category)}</td><td>{people[p.discussion_supervisor_id ?? '']?.full_name ?? <span className="text-rose-500">none</span>}</td><td>{p.daily_resolved_target ?? '—'}</td></>}
-                <td>{p.active ? <Badge tone="green">Active</Badge> : <Badge>Inactive</Badge>}</td>
+                <td className="font-medium">{p.full_name} {p.is_newcomer && <Badge tone="purple">New</Badge>} {p.training_lead && <Badge tone="purple">Training lead</Badge>}</td><td className="text-slate-500">{p.username}</td>
+                {(g === 'assistant' || g === 'trainee') && <><td>{categoryLabel(p.category)}</td><td>{people[p.discussion_supervisor_id ?? '']?.full_name ?? <span className="text-rose-500">none</span>}</td><td>{p.daily_resolved_target ?? '—'}</td></>}
+                <td>{!p.active ? <Badge>Inactive</Badge> : p.role === 'trainee' ? <Badge tone="purple">Training</Badge> : <Badge tone="green">Active</Badge>}</td>
                 <td><button className="text-xs text-brand-700 underline" onClick={() => setEdit(p)}>Edit</button></td>
               </tr>))}</tbody></table></div>
         </Card>
@@ -51,11 +52,16 @@ function EditMember({ value, sups, onClose, onDone }: { value: Partial<Profile> 
   if (value && loadedFor !== value) { setLoadedFor(value); setV({ ...value }); setPassword(''); setErr(null) }
   const isNew = !value?.id
   const set = (k: string, x: any) => setV({ ...v, [k]: x })
+  // Assistants have 3 states: Active, Training (role 'trainee': sees only Training + My Account, not counted anywhere) and Inactive.
+  const isAsst = v.role === 'assistant' || v.role === 'trainee'
+  const status = v.active === false ? 'inactive' : v.role === 'trainee' ? 'training' : 'active'
+  const setStatus = (x: string) => setV({ ...v, active: x !== 'inactive', role: !isAsst ? v.role : x === 'training' ? 'trainee' : x === 'active' ? 'assistant' : v.role })
   async function save(e: React.FormEvent) {
     e.preventDefault(); setBusy(true); setErr(null)
     try {
-      const profile = { full_name: v.full_name, role: v.role, category: v.role === 'assistant' ? v.category : null, discussion_supervisor_id: v.role === 'assistant' ? v.discussion_supervisor_id || null : null,
-        is_newcomer: !!v.is_newcomer, daily_resolved_target: v.daily_resolved_target ? Number(v.daily_resolved_target) : null, active: v.active !== false }
+      const profile = { full_name: v.full_name, role: v.role, category: isAsst ? v.category ?? 'online' : null, discussion_supervisor_id: isAsst ? v.discussion_supervisor_id || null : null,
+        is_newcomer: !!v.is_newcomer, daily_resolved_target: v.daily_resolved_target ? Number(v.daily_resolved_target) : null, active: v.active !== false,
+        training_lead: v.role === 'supervisor' && !!v.training_lead }
       if (isNew) {
         await adminCall({ action: 'create', username: v.username, password, profile })
         onDone(`${v.full_name} added. Username: ${v.username}`)
@@ -73,17 +79,20 @@ function EditMember({ value, sups, onClose, onDone }: { value: Partial<Profile> 
         <div className="grid grid-cols-2 gap-3">
           <Field label="Full name"><input className="input" required value={v.full_name ?? ''} onChange={(e) => set('full_name', e.target.value)} /></Field>
           <Field label="Username"><input className="input" required disabled={!isNew} pattern="[a-z0-9._-]+" title="lowercase letters, numbers, dot, dash" value={v.username ?? ''} onChange={(e) => set('username', e.target.value.toLowerCase())} /></Field>
-          <Field label="Role"><select className="input" value={v.role} onChange={(e) => set('role', e.target.value)}><option value="assistant">Assistant</option><option value="supervisor">Supervisor</option><option value="manager">Manager</option></select></Field>
-          {v.role === 'assistant' && <Field label="Category"><select className="input" value={v.category ?? 'online'} onChange={(e) => set('category', e.target.value)}><option value="online">Online</option><option value="on_ground">On-ground</option></select></Field>}
-          {v.role === 'assistant' && <Field label="Discussion group"><select className="input" value={v.discussion_supervisor_id ?? ''} onChange={(e) => set('discussion_supervisor_id', e.target.value)}><option value="">—</option>{sups.map((s) => <option key={s.id} value={s.id}>{s.full_name}</option>)}</select></Field>}
+          <Field label="Role"><select className="input" value={isAsst ? 'assistant' : v.role} onChange={(e) => set('role', e.target.value === 'assistant' && v.role === 'trainee' ? 'trainee' : e.target.value)}><option value="assistant">Assistant</option><option value="supervisor">Supervisor</option><option value="manager">Manager</option></select></Field>
+          <Field label="Status"><select className="input" value={status} onChange={(e) => setStatus(e.target.value)}>
+            <option value="active">Active</option>{isAsst && <option value="training">Training</option>}<option value="inactive">Inactive</option></select></Field>
+          {isAsst && <Field label="Category"><select className="input" value={v.category ?? 'online'} onChange={(e) => set('category', e.target.value)}><option value="online">Online</option><option value="on_ground">On-ground</option></select></Field>}
+          {isAsst && <Field label="Discussion group"><select className="input" value={v.discussion_supervisor_id ?? ''} onChange={(e) => set('discussion_supervisor_id', e.target.value)}><option value="">—</option>{sups.map((s) => <option key={s.id} value={s.id}>{s.full_name}</option>)}</select></Field>}
           {v.role === 'assistant' && <Field label="Daily resolved target"><input className="input" type="number" min={0} value={v.daily_resolved_target ?? ''} onChange={(e) => set('daily_resolved_target', e.target.value)} /></Field>}
           <Field label={isNew ? 'Password' : 'New password (leave empty to keep)'}><input className="input" required={isNew} minLength={8} value={password} onChange={(e) => setPassword(e.target.value)} /></Field>
         </div>
         <div className="flex gap-6 text-sm">
-          {v.role === 'assistant' && <label className="flex items-center gap-2"><input type="checkbox" checked={!!v.is_newcomer} onChange={(e) => set('is_newcomer', e.target.checked)} /> Newcomer (in training)</label>}
-          <label className="flex items-center gap-2"><input type="checkbox" checked={v.active !== false} onChange={(e) => set('active', e.target.checked)} /> Active</label>
+          {v.role === 'assistant' && <label className="flex items-center gap-2"><input type="checkbox" checked={!!v.is_newcomer} onChange={(e) => set('is_newcomer', e.target.checked)} /> Newcomer (new, already working)</label>}
+          {v.role === 'supervisor' && <label className="flex items-center gap-2"><input type="checkbox" checked={!!v.training_lead} onChange={(e) => set('training_lead', e.target.checked)} /> Training lead (makes the training plans)</label>}
         </div>
-        <p className="text-xs text-slate-400">Deactivating someone keeps all their history but blocks them from signing in.</p>
+        {status === 'training' ? <p className="text-xs text-purple-600">In training: they only see Training and My Account. They aren't counted in schedules, shifts or reports. Switch to Active when the training ends.</p>
+          : <p className="text-xs text-slate-400">Deactivating someone keeps all their history but blocks them from signing in.</p>}
         <ErrorBox error={err} />
         <button className="btn-primary w-full" disabled={busy}>{busy ? 'Saving…' : 'Save'}</button>
       </form>

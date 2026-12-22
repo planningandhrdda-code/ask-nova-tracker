@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import {
   LayoutDashboard, CalendarDays, ClipboardList, AlertTriangle, Users, BarChart3, ShieldCheck, BookOpen,
-  Bell, LogOut, Menu, FileText, Inbox, Settings, Star, Clock, History, LifeBuoy, KeyRound, UserCog, Scale, Paperclip,
+  Bell, LogOut, Menu, FileText, Inbox, Settings, Star, Clock, History, LifeBuoy, KeyRound, UserCog, Scale, Paperclip, GraduationCap,
   CalendarCheck, MessagesSquare, X,
 } from 'lucide-react'
 import { useAuth } from '../lib/auth'
@@ -31,11 +31,16 @@ const NAV: Record<string, Item[]> = {
     { to: '/my-schedule', label: 'My Schedule', icon: CalendarDays },
     { to: '/team-schedule', label: 'Team Schedule', icon: Users },
     { to: '/discussions', label: 'Lesson Discussions', icon: BookOpen },
+    { to: '/training', label: 'Training', icon: GraduationCap },
     { to: '/evaluations', label: 'Monthly Evaluations', icon: Star },
     { to: '/incidents', label: 'Incidents', icon: AlertTriangle },
     { to: '/analytics', label: 'Productivity', icon: BarChart3 },
     { to: '/help', label: 'Manager Help', icon: LifeBuoy },
     { to: '/attachments', label: "Student's attachments", icon: Paperclip },
+    { to: '/account', label: 'My Account', icon: UserCog },
+  ],
+  trainee: [
+    { to: '/training', label: 'Training', icon: GraduationCap },
     { to: '/account', label: 'My Account', icon: UserCog },
   ],
   manager: [
@@ -47,6 +52,7 @@ const NAV: Record<string, Item[]> = {
     { to: '/incidents', label: 'Incidents & Requests', icon: Inbox, group: [
       { to: '/incidents', label: 'Incidents' }, { to: '/requests', label: 'Schedule & Corrections' }, { to: '/help-requests', label: 'Assistants Requests' }] },
     { to: '/lessons', label: 'Lessons & Discussions', icon: BookOpen },
+    { to: '/training', label: 'Training', icon: GraduationCap },
     { to: '/attachments', label: "Student's attachments", icon: Paperclip },
     { to: '/monthly-report', label: 'Team Evaluation', icon: Star, group: [
       { to: '/monthly-report', label: 'Monthly Report' }, { to: '/evaluations', label: 'Monthly Evaluations' }, { to: '/ednuva', label: 'Ednuva Compare' }] },
@@ -79,7 +85,7 @@ export default function Layout() {
   const newVersion = useNewVersion()
   const [refreshing, setRefreshing] = useState(false)
   const pending = usePending(profile?.role === 'manager')
-  const chat = useShiftChatAlerts(profile ? { id: profile.id, role: profile.role } : null, loc.pathname === '/shift-chat')
+  const chat = useShiftChatAlerts(profile && profile.role !== 'trainee' ? { id: profile.id, role: profile.role } : null, loc.pathname === '/shift-chat')
   if (!profile) return null
   const items = NAV[profile.role]
   // Grouped pages (manager): one menu item, and tabs on top of the page.
@@ -153,7 +159,7 @@ export default function Layout() {
           </div>}
           <Outlet />
         </main>
-        {profile.role !== 'manager' && loc.pathname !== '/shift-chat' && (
+        {profile.role !== 'manager' && profile.role !== 'trainee' && loc.pathname !== '/shift-chat' && (
           <NavLink to="/help" className="print:hidden fixed bottom-5 right-5 z-30 flex items-center gap-2 rounded-full bg-brand-600 px-4 py-3 text-sm font-semibold text-white shadow-lg hover:bg-brand-700">
             <LifeBuoy size={18} /> Manager help
           </NavLink>

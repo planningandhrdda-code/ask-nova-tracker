@@ -32,6 +32,7 @@ import Help from './pages/shared/Help'
 import Accounts from './pages/manager/Accounts'
 import HelpRequests from './pages/manager/HelpRequests'
 import EdnuvaCompare from './pages/manager/EdnuvaCompare'
+import Training from './pages/shared/Training'
 
 // If the app is still loading after a few seconds (usually a broken saved login), offer a way out.
 function SlowLoading() {
@@ -66,6 +67,7 @@ function Home() {
   const { profile } = useAuth()
   if (profile?.role === 'manager') return <ManagerDashboard />
   if (profile?.role === 'supervisor') return <SupervisorShift />
+  if (profile?.role === 'trainee') return <Navigate to="/training" replace />
   return <AssistantToday />
 }
 
@@ -80,13 +82,16 @@ function RoleRoutes() {
       <Route element={<Protected />}>
         <Route index element={<Home />} />
         <Route path="notifications" element={<Notifications />} />
+        <Route path="account" element={<Account />} />
+        <Route path="training" element={<Training />} />
+        {r !== 'trainee' && <>
         <Route path="incidents" element={<Incidents />} />
         <Route path="attachments" element={<Attachments />} />
         <Route path="final-schedule" element={<FinalSchedule />} />
         <Route path="shift-chat" element={<ShiftChat />} />
-        <Route path="account" element={<Account />} />
-        {r !== 'manager' && <Route path="help" element={<Help />} />}
-        {r !== 'manager' && <Route path="my-schedule" element={<MySchedule />} />}
+        </>}
+        {r !== 'manager' && r !== 'trainee' && <Route path="help" element={<Help />} />}
+        {r !== 'manager' && r !== 'trainee' && <Route path="my-schedule" element={<MySchedule />} />}
         {r === 'assistant' && <>
           <Route path="my-reports" element={<MyReports />} />
           <Route path="feedback" element={<Feedback />} />

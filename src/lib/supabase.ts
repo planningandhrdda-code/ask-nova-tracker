@@ -5,7 +5,7 @@ export const supabase = createClient(import.meta.env.VITE_SUPABASE_URL, import.m
 export const EMAIL_DOMAIN = 'ask-nova.team'
 export const usernameToEmail = (u: string) => `${u.trim().toLowerCase()}@${EMAIL_DOMAIN}`
 
-export type Role = 'manager' | 'supervisor' | 'assistant'
+export type Role = 'manager' | 'supervisor' | 'assistant' | 'trainee'
 export type Shift = 'morning' | 'night' | 'off'
 
 export interface Profile {
@@ -16,6 +16,7 @@ export interface Profile {
   category: 'online' | 'on_ground' | null
   discussion_supervisor_id: string | null
   is_newcomer: boolean
+  training_lead?: boolean
   daily_resolved_target: number | null
   active: boolean
   joined_on: string
