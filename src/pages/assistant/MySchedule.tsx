@@ -73,7 +73,6 @@ export default function MySchedule() {
     if (v !== 'night' && v !== 'both') return false
     return sl === 'night1' ? ends[d] === '01:00' : ends[d] !== '01:00'
   }
-  const nightFull = (d: string) => isFull(d, 'night1') && isFull(d, 'night3')
   function pick(d: string, v: string) {
     setDraft({ ...draft, [d]: v })
     if ((v === 'night' || v === 'both') && isFull(d, ends[d] === '01:00' ? 'night1' : 'night3'))
@@ -126,20 +125,20 @@ export default function MySchedule() {
                     <span>{x.label}</span><span className="font-semibold">{left}/{cap[x.k]}</span></div>
                 })}</div>}
                 {editable ? (<>
-                  <select className="input !px-2" value={draft[d] ?? ''} onChange={(e) => pick(d, e.target.value)}>
+                  {/* Assistants pick the night end in the same list: "Night (until 1 AM)", "Morning + Night (until 1 AM)", … */}
+                  <select className="input !px-2" value={!office && !isSup && (draft[d] === 'night' || draft[d] === 'both') ? `${draft[d]}@${ends[d] ?? '03:00'}` : draft[d] ?? ''}
+                    onChange={(e) => { const [v, end] = e.target.value.split('@'); if (end) { setDraft({ ...draft, [d]: v }); setEnds({ ...ends, [d]: end }) } else pick(d, v) }}>
                     <option value="">—</option>
-                    {office ? OFFICE_OPTIONS.map((o) => <option key={o.v} value={o.v}>{o.label}</option>) : OPTIONS.map((o) => {
-                      const full = (o.v === 'morning' || o.v === 'both') && isFull(d, 'morning') || (o.v === 'night' || o.v === 'both') && nightFull(d)
-                      return <option key={o.v} value={o.v} disabled={full && draft[d] !== o.v}>{o.label}{full ? ' (full)' : ''}</option>
+                    {office ? OFFICE_OPTIONS.map((o) => <option key={o.v} value={o.v}>{o.label}</option>)
+                      : (isSup ? OPTIONS.map((o) => ({ ...o, end: '' })) : OPTIONS.flatMap((o) => o.v === 'night' || o.v === 'both'
+                        ? [{ ...o, end: '03:00', label: `${o.label} (until 3 AM)` }, { ...o, end: '01:00', label: `${o.label} (until 1 AM)` }] : [{ ...o, end: '' }])).map((o) => {
+                      const val = o.end ? `${o.v}@${o.end}` : o.v
+                      const cur = !isSup && (draft[d] === 'night' || draft[d] === 'both') ? `${draft[d]}@${ends[d] ?? '03:00'}` : draft[d]
+                      const full = !isSup && ((o.v === 'morning' || o.v === 'both') && isFull(d, 'morning') || (o.v === 'night' || o.v === 'both') && isFull(d, o.end === '01:00' ? 'night1' : 'night3'))
+                      return <option key={val} value={val} disabled={full && cur !== val}>{o.label}{full ? ' (full)' : ''}</option>
                     })}
                   </select>
-                  {!isSup && (draft[d] === 'night' || draft[d] === 'both') && (
-                    <label className="block mt-2"><span className="text-[11px] text-slate-500">Night ends at</span>
-                    <select className="input !px-2 text-sm" value={ends[d] ?? '03:00'} onChange={(e) => setEnds({ ...ends, [d]: e.target.value })}>
-                      <option value="03:00" disabled={isFull(d, 'night3') && ends[d] === '01:00'}>3 AM{isFull(d, 'night3') ? ' (full)' : ''}</option>
-                      <option value="01:00" disabled={isFull(d, 'night1') && ends[d] !== '01:00'}>1 AM{isFull(d, 'night1') ? ' (full)' : ''}</option>
-                    </select></label>
-                  )}
+                  {!isSup && !office && (draft[d] === 'night' || draft[d] === 'both') && <div className="mt-1 text-[11px] font-medium text-slate-600">{draft[d] === 'both' ? 'Morning + ' : ''}Night until {ends[d] === '01:00' ? '1 AM' : '3 AM'}</div>}
                 </>) : (
                   <div className="space-y-1">
                     {entries.length ? entries.map((x: any) => <div key={x.id} className="flex items-center gap-1 flex-wrap">{shiftBadge(x.shift)} {x.work_place && <Badge tone={x.work_place === 'home' ? 'blue' : 'gray'}>{x.work_place === 'home' ? 'From home' : 'On ground'}</Badge>} {x.start_time && <span className="text-xs text-slate-400">{x.start_time.slice(0, 5)}{x.shift === 'night' && ` → ${nightEndLabel(x.end_time)}`}</span>}
