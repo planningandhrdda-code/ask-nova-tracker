@@ -1,7 +1,7 @@
 import { useState } from 'react'
-import { Plus } from 'lucide-react'
+import { BellRing, Plus } from 'lucide-react'
 import { supabase, type Profile } from '../../lib/supabase'
-import { byId, useTeam } from '../../lib/hooks'
+import { byId, useLoad, useTeam } from '../../lib/hooks'
 import { adminCall } from '../../lib/admin'
 import { Badge, Card, ErrorBox, Field, Loading, Modal, PageHeader, Success, categoryLabel } from '../../lib/ui'
 
@@ -11,6 +11,7 @@ export default function Team() {
   const [edit, setEdit] = useState<Partial<Profile> | null>(null)
   const [msg, setMsg] = useState<string | null>(null)
   const [show, setShow] = useState<'active' | 'all'>('active')
+  const push = useLoad(async () => { const { data, error } = await supabase.rpc('push_status'); if (error) throw error; return Object.fromEntries((data ?? []).map((r: any) => [r.user_id, r])) as Record<string, any> })
   if (team.loading) return <Loading />
   const sups = (team.data ?? []).filter((p) => p.role === 'supervisor')
   const list = (team.data ?? []).filter((p) => show === 'all' || p.active)
@@ -25,21 +26,41 @@ export default function Team() {
           <button className="btn-primary" onClick={() => setEdit({ role: 'assistant', category: 'online', active: true })}><Plus size={16} /> Add member</button>
         </>} />
       {msg && <Success>{msg}</Success>}
+      {push.data && <PushSummary people={(team.data ?? []).filter((p) => p.active && p.role !== 'manager')} on={push.data} />}
       {groups.map((g) => (
         <Card key={g} title={g === 'manager' ? 'Academic Manager' : g === 'supervisor' ? 'Supervisors' : g === 'trainee' ? 'In training' : 'Assistants'} className="mb-6">
           <div className="overflow-x-auto -m-5"><table className="tbl">
-            <thead><tr><th>Name</th><th>Username</th>{(g === 'assistant' || g === 'trainee') && <><th>Category</th><th>Discussion group</th><th>Daily target</th></>}<th>Status</th><th /></tr></thead>
+            <thead><tr><th>Name</th><th>Username</th>{(g === 'assistant' || g === 'trainee') && <><th>Category</th><th>Discussion group</th><th>Daily target</th></>}<th>Status</th><th>Phone notifications</th><th /></tr></thead>
             <tbody>{list.filter((p) => p.role === g).map((p) => (
               <tr key={p.id}>
                 <td className="font-medium">{p.full_name} {p.is_newcomer && <Badge tone="purple">New</Badge>} {p.training_lead && <Badge tone="purple">Training lead</Badge>}</td><td className="text-slate-500">{p.username}</td>
                 {(g === 'assistant' || g === 'trainee') && <><td>{categoryLabel(p.category)}</td><td>{people[p.discussion_supervisor_id ?? '']?.full_name ?? <span className="text-rose-500">none</span>}</td><td>{p.daily_resolved_target ?? '—'}</td></>}
                 <td>{!p.active ? <Badge>Inactive</Badge> : p.role === 'trainee' ? <Badge tone="purple">Training</Badge> : <Badge tone="green">Active</Badge>}</td>
+                <td>{!push.data ? '…' : push.data[p.id] ? <span title={`Since ${new Date(push.data[p.id].since).toLocaleDateString('en-GB')}${push.data[p.id].last_ok_at ? ` · last sent ${new Date(push.data[p.id].last_ok_at).toLocaleString('en-GB', { timeZone: 'Africa/Cairo' })}` : ''}`}><Badge tone="green">On</Badge> <span className="text-xs text-slate-500">{push.data[p.id].device_names}</span></span> : <Badge tone="red">Off</Badge>}</td>
                 <td><button className="text-xs text-brand-700 underline" onClick={() => setEdit(p)}>Edit</button></td>
               </tr>))}</tbody></table></div>
         </Card>
       ))}
       <EditMember value={edit} sups={sups} onClose={() => setEdit(null)} onDone={(m) => { setEdit(null); setMsg(m); team.reload() }} />
     </>
+  )
+}
+
+function PushSummary({ people, on }: { people: Profile[]; on: Record<string, any> }) {
+  const [open, setOpen] = useState(false)
+  const off = people.filter((p) => !on[p.id]).sort((a, b) => a.role.localeCompare(b.role) || a.full_name.localeCompare(b.full_name))
+  const n = people.length - off.length
+  return (
+    <Card className="mb-6" title={<span className="flex items-center gap-2"><BellRing size={18} className="text-brand-600" /> Phone notifications</span>}
+      actions={off.length > 0 && <button className="btn-secondary !py-1 text-sm" onClick={() => setOpen(!open)}>{open ? 'Hide' : 'Show'} who hasn't turned them on</button>}>
+      <div className="flex flex-wrap items-center gap-4">
+        <div className="text-3xl font-bold text-emerald-600">{n}<span className="text-lg text-slate-400"> / {people.length}</span></div>
+        <div className="text-sm text-slate-600 flex-1 min-w-[200px]">turned on phone notifications (supervisors, assistants, trainees).
+          <div className="mt-1 h-2 rounded-full bg-slate-100 overflow-hidden"><div className="h-full bg-emerald-500" style={{ width: `${people.length ? (n / people.length) * 100 : 0}%` }} /></div></div>
+        {off.length > 0 && <Badge tone="red">{off.length} not yet</Badge>}
+      </div>
+      {open && <div className="mt-4 flex flex-wrap gap-2">{off.map((p) => <span key={p.id} className="rounded-full bg-rose-50 px-3 py-1 text-sm text-rose-700 ring-1 ring-rose-100">{p.full_name}{p.role !== 'assistant' && <span className="text-xs text-rose-400"> · {p.role}</span>}</span>)}</div>}
+    </Card>
   )
 }
 

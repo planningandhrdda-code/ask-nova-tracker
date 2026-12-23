@@ -6,3 +6,4 @@
 -- 2) shift_chat_members(d, sh, sup) + trigger shift_chat_push on shift_chat_messages -> push-send action 'push' (members with push subscriptions, not the sender).
 -- 3) app_reminders_tick(): net.http_post to edge fn app-reminders with x-hook-key from push_secret; pg_cron 'app-reminders' every 5 min.
 -- Edge fns: app-reminders v1 (verify_jwt off), push-send v2 (adds action 'push').
+-- 4) push_status(): manager-only list of who has phone notifications on (user_id, devices, device_names, last_ok_at, since). Used by Team page.
