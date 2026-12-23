@@ -20,7 +20,7 @@ const label = (u?: SlackUser) => (u ? (u.real_name || u.display_name || u.name) 
 export default function Slack() {
   return (
     <>
-      <PageHeader title="Slack reminders" subtitle="Ask Nova Bot posts today's shifts in the team channel and sends each person a private reminder before their shift, if they are late to check in, or if nothing is logged on the app for a long time." />
+      <PageHeader title="Slack reminders" subtitle="Ask Nova Bot posts in the team channel: today's shifts, shift rules, shift stars and new lessons. Personal reminders now go in the app (Settings › Notifications)." />
       <div className="space-y-6">
         <Connection />
         <Options />
@@ -67,16 +67,8 @@ function Connection() {
   )
 }
 
-const NUMS: [string, string, string][] = [
-  ['before_minutes', 'Remind before the shift (minutes)', 'App / phone notification this many minutes before each person\u2019s shift starts.'],
-  ['late_minutes', 'Late after (minutes)', 'If they haven\u2019t checked in this long after the start.'],
-  ['idle_minutes', 'Nothing logged for (minutes)', 'Assistants: Resolved count unchanged. Supervisors: no chat review or update.'],
-  ['report_after_minutes', 'Missing report: first message after shift end (minutes)', 'Assistants: daily report. Supervisors: final shift report. Only people who checked in.'],
-  ['report_every_minutes', 'Missing report: repeat every (minutes)', 'Keeps reminding until the report is submitted (stops after 24 hours).'],
-]
-const TOGGLES: [string, string][] = [
-  ['app_reminders', 'Personal reminders are ON (sent in the app + phone notification, not Slack)'], ['app_before', 'Before-shift reminder'], ['app_late', 'Late check-in reminder'], ['app_checkout', 'Not checked out after the shift (you are told too)'], ['app_idle', '"Nothing logged" reminder'], ['app_report', 'Missing report reminder (after the shift)'], ['app_update', 'Supervisors: periodic update late (interval + grace from Settings)'], ['supervisors_too', 'Send the same to supervisors'], ['lesson_announce', 'New lesson post in the channel (details + deadline)'],
-]
+// Personal reminders (before shift, late, report, …) moved to the app: Settings > Notifications.
+const TOGGLES: [string, string][] = [['lesson_announce', 'New lesson post in the channel (details + deadline)']]
 
 function Options() {
   const { data, loading, setData } = useLoad(async () => (await supabase.from('slack_config').select('*').single()).data)
@@ -116,7 +108,7 @@ function Options() {
           </div>
           <div className="flex gap-3 text-xs"><a className="text-violet-700 underline" href={`${import.meta.env.BASE_URL}slack/shift-rules-mix.png`} target="_blank" rel="noreferrer">See Mixed version</a><a className="text-violet-700 underline" href={`${import.meta.env.BASE_URL}slack/shift-rules-en.png`} target="_blank" rel="noreferrer">See English version</a></div>
         </div>
-        <div className="grid md:grid-cols-3 gap-4">{NUMS.map(([k, l, hint]) => <Field key={k} label={l} hint={hint}><input className="input" type="number" min={1} value={data[k]} onChange={(e) => set(k, Number(e.target.value))} /></Field>)}</div>
+        <p className="text-xs text-slate-500">Personal reminders (before the shift, late check-in, missing report, check-out…) now go in the app and on the phone, not in Slack. Set them in <a className="text-brand-700 underline" href="#/send-notifications">Settings › Notifications</a>.</p>
         <div className="grid sm:grid-cols-2 gap-2">{TOGGLES.map(([k, l]) => <label key={k} className="flex items-center gap-2 text-sm"><input type="checkbox" checked={data[k]} onChange={(e) => set(k, e.target.checked)} />{l}</label>)}</div>
         <Field label="Channel ID" hint="Default is #supportteam-announcement."><input className="input !w-60" value={data.channel_id} onChange={(e) => set('channel_id', e.target.value.trim())} /></Field>
         <ErrorBox error={err} />{msg && <Success>{msg}</Success>}

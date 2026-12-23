@@ -8,3 +8,4 @@
 -- Edge fns: app-reminders v1 (verify_jwt off), push-send v2 (adds action 'push').
 -- 4) push_status(): manager-only list of who has phone notifications on (user_id, devices, device_names, last_ok_at, since). Used by Team page.
 -- 5) (no DB change) My Schedule: assistants can fill a week only from the Tuesday before it until the deadline in Settings (Thu 23:00). Client-side (fillWindow in time.ts).
+-- 6) custom_notifications (manager select) + rpc send_custom_notification(title, body, link, audience, user_ids[]) -> notifications kind 'announcement', dedupe 'custom:<id>:<user>'; rpc custom_notification_stats() (seen / unseen names). Page Settings > Notifications (#/send-notifications) also holds the automatic reminder switches (moved from Slack page).
