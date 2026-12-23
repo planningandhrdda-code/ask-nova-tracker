@@ -1,3 +1,4 @@
+import { fetchAll } from '../../lib/fetchAll'
 import { useMemo, useState } from 'react'
 import { supabase, type Profile } from '../../lib/supabase'
 import { useLoad, useTeam } from '../../lib/hooks'
@@ -52,7 +53,7 @@ function Comparison({ imp, team, onChanged, onDeleted }: { imp: any; team: Profi
   const { data, loading, reload } = useLoad(async () => {
     const [stats, reps] = await Promise.all([
       supabase.from('ednuva_agent_stats').select('*').eq('import_id', imp.id),
-      supabase.from('assistant_daily_reports').select('assistant_id, chats_resolved').gte('work_date', imp.period_from).lte('work_date', imp.period_to).limit(10000),
+      fetchAll((a, b) => supabase.from('assistant_daily_reports').select('assistant_id, chats_resolved').gte('work_date', imp.period_from).lte('work_date', imp.period_to).order('id').range(a, b)),
     ])
     if (stats.error) throw stats.error
     return { stats: stats.data ?? [], reps: reps.data ?? [] }

@@ -1,3 +1,4 @@
+import { fetchAll } from '../../lib/fetchAll'
 import { useState } from 'react'
 import { Bar, BarChart, CartesianGrid, Legend, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { supabase } from '../../lib/supabase'
@@ -15,10 +16,10 @@ export default function Analytics() {
 
   const { data, loading } = useLoad(async () => {
     const [r, a, rev, lc] = await Promise.all([
-      supabase.from('assistant_daily_reports').select('*').gte('work_date', from).lte('work_date', to).limit(10000),
-      supabase.from('attendance').select('*').gte('work_date', from).lte('work_date', to).limit(10000),
-      supabase.from('chat_reviews').select('accuracy, clarity, tone, created_at, supervision_records(assistant_id)').gte('created_at', from).lte('created_at', addDays(to, 1)).limit(10000),
-      supabase.from('live_counts').select('assistant_id, work_date, shift, chats_resolved').gte('work_date', from).lte('work_date', to).limit(10000),
+      fetchAll((a, b) => supabase.from('assistant_daily_reports').select('*').gte('work_date', from).lte('work_date', to).order('id').range(a, b)),
+      fetchAll((a, b) => supabase.from('attendance').select('*').gte('work_date', from).lte('work_date', to).order('id').range(a, b)),
+      fetchAll((a, b) => supabase.from('chat_reviews').select('accuracy, clarity, tone, created_at, supervision_records(assistant_id)').gte('created_at', from).lte('created_at', addDays(to, 1)).order('id').range(a, b)),
+      fetchAll((a, b) => supabase.from('live_counts').select('assistant_id, work_date, shift, chats_resolved').gte('work_date', from).lte('work_date', to).order('assistant_id').order('work_date').order('shift').range(a, b)),
     ])
     const reps = r.data ?? []
     const key = (x: any) => `${x.assistant_id}|${x.work_date}|${x.shift}`
