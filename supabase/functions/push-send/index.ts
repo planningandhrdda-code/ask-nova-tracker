@@ -1,5 +1,6 @@
 // Phone notifications (Web Push) for Ask Nova Tracker.
 //  - action 'notification' (from the DB trigger on notifications, header x-hook-key): push that notification to the person's devices.
+//  - action 'push' (from DB triggers, header x-hook-key): push {title, body, link, tag} to user_ids (e.g. a shift chat message).
 //  - action 'keys' (signed-in user): make sure the VAPID key pair exists and return the public key.
 //  - action 'test' (signed-in user): send a test notification to the caller's devices.
 // Keys live in push_secret (service role only). The private key is made here and never leaves the server.
@@ -45,9 +46,14 @@ Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: cors })
   try {
     const body = await req.json().catch(() => ({}))
-    if (body.action === 'notification') {
+    if (body.action === 'notification' || body.action === 'push') {
       const { data: sec } = await db.from('push_secret').select('hook_key').eq('id', 1).single()
       if (!sec || req.headers.get('x-hook-key') !== sec.hook_key) return json({ error: 'forbidden' }, 403)
+      if (body.action === 'push') {
+        let sent = 0
+        for (const uid of (body.user_ids ?? []) as string[]) sent += (await sendTo(uid, { title: body.title, body: body.body ?? '', url: linkUrl(body.link), tag: body.tag })).sent
+        return json({ sent })
+      }
       const { data: n } = await db.from('notifications').select('*').eq('id', body.id).single()
       if (!n) return json({ error: 'not found' }, 404)
       const { count } = await db.from('notifications').select('id', { count: 'exact', head: true }).eq('user_id', n.user_id).is('read_at', null)

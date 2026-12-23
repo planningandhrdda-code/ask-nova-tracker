@@ -1,0 +1,8 @@
+-- Applied via Supabase MCP 2026-12-23 (migrations reminders_via_app_and_chat_push + app_reminders_cron).
+-- Personal reminders move from Slack DMs to app notifications (pushed to phones by notifications_push).
+-- Slack channel posts (daily schedule, stars, rules, lessons) are unchanged.
+-- 1) slack_config: dm_via, dm_checkout (unused), app_reminders, app_before, app_late, app_idle, app_report, app_update, app_checkout (bool default true).
+--    dm_before/dm_late/dm_idle/dm_report/dm_update set false; before_minutes = 5.
+-- 2) shift_chat_members(d, sh, sup) + trigger shift_chat_push on shift_chat_messages -> push-send action 'push' (members with push subscriptions, not the sender).
+-- 3) app_reminders_tick(): net.http_post to edge fn app-reminders with x-hook-key from push_secret; pg_cron 'app-reminders' every 5 min.
+-- Edge fns: app-reminders v1 (verify_jwt off), push-send v2 (adds action 'push').

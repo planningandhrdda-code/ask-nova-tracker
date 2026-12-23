@@ -68,14 +68,14 @@ function Connection() {
 }
 
 const NUMS: [string, string, string][] = [
-  ['before_minutes', 'Remind before the shift (minutes)', 'Private message this many minutes before each person\u2019s shift starts.'],
+  ['before_minutes', 'Remind before the shift (minutes)', 'App / phone notification this many minutes before each person\u2019s shift starts.'],
   ['late_minutes', 'Late after (minutes)', 'If they haven\u2019t checked in this long after the start.'],
   ['idle_minutes', 'Nothing logged for (minutes)', 'Assistants: Resolved count unchanged. Supervisors: no chat review or update.'],
   ['report_after_minutes', 'Missing report: first message after shift end (minutes)', 'Assistants: daily report. Supervisors: final shift report. Only people who checked in.'],
   ['report_every_minutes', 'Missing report: repeat every (minutes)', 'Keeps reminding until the report is submitted (stops after 24 hours).'],
 ]
 const TOGGLES: [string, string][] = [
-  ['dm_before', 'Before-shift reminder'], ['dm_late', 'Late check-in message'], ['dm_idle', '"Nothing logged" message'], ['dm_report', 'Missing report message (after the shift)'], ['dm_update', 'Supervisors: periodic update late (interval + grace from Settings)'], ['lesson_announce', 'New lesson post in the channel (details + deadline)'], ['supervisors_too', 'Send the same to supervisors'],
+  ['app_reminders', 'Personal reminders are ON (sent in the app + phone notification, not Slack)'], ['app_before', 'Before-shift reminder'], ['app_late', 'Late check-in reminder'], ['app_checkout', 'Not checked out after the shift (you are told too)'], ['app_idle', '"Nothing logged" reminder'], ['app_report', 'Missing report reminder (after the shift)'], ['app_update', 'Supervisors: periodic update late (interval + grace from Settings)'], ['supervisors_too', 'Send the same to supervisors'], ['lesson_announce', 'New lesson post in the channel (details + deadline)'],
 ]
 
 function Options() {
