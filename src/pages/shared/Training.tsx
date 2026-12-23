@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { CalendarDays, Check, Clock, ExternalLink, Flag, GraduationCap, Hammer, MessageCircle, Pencil, Plus, PlayCircle, Sparkles, Trash2, Users } from 'lucide-react'
+import { CalendarDays, Check, Clock, ExternalLink, Flag, GraduationCap, Hammer, MessageCircle, Pencil, Plus, PlayCircle, Sparkles, Star, Trash2, Users, Video } from 'lucide-react'
 import { supabase, type Profile } from '../../lib/supabase'
 import { useAuth } from '../../lib/auth'
 import { useLoad, byId, useTeam } from '../../lib/hooks'
@@ -7,8 +7,8 @@ import { ErrorBox, Field, Loading, Modal, PageHeader } from '../../lib/ui'
 import { addDays, fmtDate, todayCairo, TZ } from '../../lib/time'
 
 type Plan = { id: string; title: string; description: string | null; start_date: string; end_date: string | null; archived: boolean; created_at: string }
-type Item = { id: string; plan_id: string; kind: 'session' | 'workshop'; title: string; description: string | null; link: string | null; due_date: string | null; discussion_at: string | null; discussion_by: string | null; position: number }
-type Prog = { item_id: string; trainee_id: string; watched_at: string | null; attended: boolean | null; note: string | null }
+type Item = { id: string; plan_id: string; kind: 'session' | 'workshop'; title: string; description: string | null; link: string | null; due_date: string | null; discussion_at: string | null; discussion_by: string | null; discussion_link: string | null; position: number }
+type Prog = { item_id: string; trainee_id: string; watched_at: string | null; attended: boolean | null; note: string | null; rating: number | null }
 
 const local = (ts?: string | null) => (ts ? new Date(ts).toLocaleString('sv-SE').replace(' ', 'T').slice(0, 16) : '')
 const cairoDate = (ts: string) => new Date(ts).toLocaleDateString('en-CA', { timeZone: TZ })
@@ -46,7 +46,8 @@ export default function Training() {
 
   const d = data.data
   const plans = useMemo(() => (d?.plans ?? []).filter((p) => !isTrainee || d!.members.some((m) => m.plan_id === p.id && m.trainee_id === me.id)), [d, isTrainee, me.id])
-  if (data.loading || !d || team.loading) return <Loading />
+  // Keep the page (and the scroll position) while refreshing after a save.
+  if (!d || !team.data) return data.error ? <ErrorBox error={data.error} /> : <Loading />
   const active = plans.filter((p) => !p.archived)
   const shown = showOld ? plans : active
   const plan = plans.find((p) => p.id === sel) ?? active[0] ?? plans[0]
@@ -246,6 +247,7 @@ function NextUp({ item, people, me }: { item: Item; people: Record<string, Profi
           {item.discussion_by && ` · with ${item.discussion_by === me.id ? 'you' : people[item.discussion_by]?.full_name ?? '—'}`}
         </div>
       </div>
+      {item.discussion_link && <a href={item.discussion_link} target="_blank" rel="noreferrer" className="rounded-xl bg-brand-600 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-700"><Video size={14} className="mr-1 inline" /> Join</a>}
       {item.link && <a href={item.link} target="_blank" rel="noreferrer" className={`rounded-xl px-4 py-2 text-sm font-semibold text-white ${ws ? 'bg-amber-500 hover:bg-amber-600' : 'bg-sky-500 hover:bg-sky-600'}`}>Open <ExternalLink size={14} className="inline" /></a>}
     </div>
   )
@@ -272,7 +274,9 @@ function Step({ item, trainees, people, prog, me, canEdit, isTrainee, onEdit, re
     if (error) setErr(error.message); else reload()
   }
   // Staff tap a trainee: not yet -> attended -> absent -> not yet.
-  const cycle = (tid: string) => { const p = prog(item.id, tid); save(tid, { attended: p?.attended == null ? true : p.attended ? false : null }) }
+  const cycle = (tid: string) => { const p = prog(item.id, tid); const attended = p?.attended == null ? true : p.attended ? false : null; save(tid, attended ? { attended } : { attended, rating: null }) }
+  const hasDisc = !ws && !!item.discussion_at
+  const rated = hasDisc ? trainees.filter((t) => { const p = prog(item.id, t); return p?.attended && (canMark || p.rating) }) : []
 
   const node = allDone ? 'bg-emerald-500 text-white ring-emerald-100' : isToday ? 'bg-brand-600 text-white ring-brand-200 animate-pulse' : late ? 'bg-rose-500 text-white ring-rose-100'
     : ws ? 'bg-amber-500 text-white ring-amber-100' : 'bg-sky-500 text-white ring-sky-100'
@@ -302,6 +306,7 @@ function Step({ item, trainees, people, prog, me, canEdit, isTrainee, onEdit, re
           {ws && !item.discussion_at && item.due_date && <div className="flex items-center gap-2 rounded-xl bg-slate-50 px-3 py-2"><Clock size={16} className="text-amber-500" /> <span>On <b>{fmtDate(item.due_date)}</b></span></div>}
           {item.discussion_by && <div className="flex items-center gap-2 rounded-xl bg-slate-50 px-3 py-2"><Avatar name={people[item.discussion_by]?.full_name} tone="brand" size="h-6 w-6 text-[10px]" /> <span>{ws ? 'Presented by' : 'Discussion with'} <b>{item.discussion_by === me.id ? 'you' : people[item.discussion_by]?.full_name ?? '—'}</b></span></div>}
           {item.link && <a href={item.link} target="_blank" rel="noreferrer" className="flex items-center gap-2 rounded-xl bg-slate-50 px-3 py-2 text-brand-700 hover:bg-brand-50"><ExternalLink size={16} /> <span className="truncate">{ws ? 'Workshop link' : 'Open the session'}</span></a>}
+          {hasDisc && <DiscussionLink item={item} canEdit={canMark && !isTrainee} reload={reload} />}
         </div>
 
         {/* Trainee: own progress */}
@@ -312,6 +317,7 @@ function Step({ item, trainees, people, prog, me, canEdit, isTrainee, onEdit, re
               : <button className="btn-primary" disabled={busy} onClick={() => save(me.id, { watched_at: new Date().toISOString() })}><PlayCircle size={15} /> I watched it</button>)}
             {(ws || item.discussion_at) && <span className={`rounded-xl px-3 py-2 text-sm ${mine?.attended ? 'bg-emerald-50 text-emerald-700' : mine?.attended === false ? 'bg-rose-50 text-rose-700' : 'bg-slate-50 text-slate-500'}`}>
               {mine?.attended ? `✓ Attended the ${ws ? 'workshop' : 'discussion'}` : mine?.attended === false ? `Marked absent from the ${ws ? 'workshop' : 'discussion'}` : `${ws ? 'Workshop' : 'Discussion'}: ${discPassed ? 'waiting for attendance' : 'coming up'}`}</span>}
+            {hasDisc && mine?.attended && mine.rating && <span className="flex items-center gap-2 rounded-xl bg-amber-50 px-3 py-2 text-sm text-amber-800">Your rating <Stars value={mine.rating} /></span>}
           </div>
         )}
 
@@ -330,12 +336,61 @@ function Step({ item, trainees, people, prog, me, canEdit, isTrainee, onEdit, re
                   <span><span className="font-medium text-slate-700">{people[t]?.full_name?.split(' ')[0] ?? '—'}</span> <span className="text-slate-400">· {bits}</span></span>
                 </Tag> })}
             </div>
+            {rated.length > 0 && (
+              <div className="mt-3 rounded-xl bg-amber-50/70 p-3">
+                <div className="mb-2 text-xs font-semibold text-amber-800">{canMark ? 'Rate each trainee in the discussion (they see their own rating)' : 'Discussion rating'}</div>
+                <div className="space-y-1.5">{rated.map((t) => { const p = prog(item.id, t)
+                  return <div key={t} className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
+                    <span className="w-32 truncate font-medium text-slate-700">{people[t]?.full_name ?? '—'}</span>
+                    <Stars value={p?.rating ?? 0} busy={busy} onPick={canMark ? (n) => save(t, { attended: true, rating: p?.rating === n ? null : n }) : undefined} />
+                    <span className="text-xs text-slate-500">{p?.rating ? `${p.rating}/5` : 'not rated'}</span>
+                  </div> })}</div>
+              </div>
+            )}
           </div>
         )}
         <ErrorBox error={err} />
       </div>
     </li>
   )
+}
+
+function Stars({ value, onPick, busy }: { value: number; onPick?: (n: number) => void; busy?: boolean }) {
+  return <span className="inline-flex" role={onPick ? undefined : 'img'} aria-label={onPick ? undefined : `${value} out of 5`}>{[1, 2, 3, 4, 5].map((n) => {
+    const star = <Star size={onPick ? 20 : 16} className={n <= value ? 'fill-amber-400 text-amber-400' : 'text-slate-300'} />
+    return onPick ? <button key={n} type="button" disabled={busy} aria-label={`${n} star${n > 1 ? 's' : ''}`} className="p-1 transition hover:scale-110" onClick={() => onPick(n)}>{star}</button> : <span key={n}>{star}</span> })}</span>
+}
+
+/** The discussion's meeting link: whoever runs it (or the training lead) adds it, trainees join from it. */
+function DiscussionLink({ item, canEdit, reload }: { item: Item; canEdit: boolean; reload: () => void }) {
+  const [edit, setEdit] = useState(false)
+  const [link, setLink] = useState('')
+  const [err, setErr] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+  async function save(e: React.FormEvent) {
+    e.preventDefault(); setBusy(true); setErr(null)
+    const { error } = await supabase.rpc('set_training_discussion_link', { p_item: item.id, p_link: link })
+    setBusy(false)
+    if (error) return setErr(error.message)
+    setEdit(false); reload()
+  }
+  const open = () => { setLink(item.discussion_link ?? ''); setErr(null); setEdit(true) }
+  if (edit) return (
+    <form onSubmit={save} className="rounded-xl bg-brand-50 p-3 sm:col-span-2">
+      <div className="mb-1.5 text-xs font-semibold text-brand-700">Discussion meeting link</div>
+      <div className="flex flex-wrap gap-2">
+        <input className="input min-w-0 flex-1 basis-48" type="url" pattern="https?://.+" title="A link that starts with https://" autoFocus placeholder="Google Meet / Zoom link" value={link} onChange={(e) => setLink(e.target.value)} />
+        <button className="btn-primary" disabled={busy}>{busy ? 'Saving…' : 'Save link'}</button>
+        <button type="button" className="btn-secondary" onClick={() => setEdit(false)}>Cancel</button>
+      </div>
+      <ErrorBox error={err} />
+    </form>)
+  if (item.discussion_link) return (
+    <div className="flex items-center gap-2 rounded-xl bg-brand-50 px-3 py-2">
+      <a href={item.discussion_link} target="_blank" rel="noreferrer" className="flex min-w-0 flex-1 items-center gap-2 font-semibold text-brand-700 hover:underline"><Video size={16} className="shrink-0" /> <span className="truncate">Join the discussion</span></a>
+      {canEdit && <button type="button" title="Change the meeting link" className="p-1 text-slate-400 hover:text-slate-700" onClick={open}><Pencil size={14} /></button>}
+    </div>)
+  return canEdit ? <button type="button" onClick={open} className="flex items-center gap-2 rounded-xl border border-dashed border-brand-200 px-3 py-2 font-semibold text-brand-700 hover:bg-brand-50"><Video size={16} /> Add meeting link</button> : null
 }
 
 function PlanModal({ value, team, members, onClose, onDone }: { value: Partial<Plan> | null; team: Profile[]; members: string[]; onClose: () => void; onDone: (id?: string) => void }) {
@@ -411,7 +466,7 @@ function ItemModal({ value, team, onClose, onDone }: { value: Partial<Item> | nu
     e.preventDefault(); setBusy(true); setErr(null)
     try {
       const row = { plan_id: v.plan_id, kind: v.kind, title: v.title, description: v.description || null, link: v.link || null, due_date: v.due_date || null,
-        discussion_at: v.discussion_at ? new Date(v.discussion_at).toISOString() : null, discussion_by: v.discussion_by || null, position: v.position ?? 0 }
+        discussion_at: v.discussion_at ? new Date(v.discussion_at).toISOString() : null, discussion_by: v.discussion_by || null, discussion_link: v.kind === 'session' ? v.discussion_link || null : null, position: v.position ?? 0 }
       if (!row.due_date && !row.discussion_at) throw new Error(ws ? 'Pick the workshop day and time.' : 'Pick the day to watch it by or the discussion time.')
       const { error } = v.id ? await supabase.from('training_items').update(row).eq('id', v.id) : await supabase.from('training_items').insert(row)
       if (error) throw error
@@ -442,6 +497,7 @@ function ItemModal({ value, team, onClose, onDone }: { value: Partial<Item> | nu
           <Field label={ws ? 'Who presents it?' : 'Who runs the discussion?'}><select className="input" value={v.discussion_by ?? ''} onChange={(e) => setV({ ...v, discussion_by: e.target.value })}>
             <option value="">—</option>{leaders.map((p) => <option key={p.id} value={p.id}>{p.full_name}</option>)}</select></Field>
         </div>
+        {!ws && <Field label="Discussion meeting link (optional, the person running it can add it later)"><input className="input" type="url" pattern="https?://.+" title="A link that starts with https://" placeholder="Google Meet / Zoom link" value={v.discussion_link ?? ''} onChange={(e) => setV({ ...v, discussion_link: e.target.value })} /></Field>}
         <p className="text-xs text-slate-400">The trainees and the person running it get a notification. They are notified again if the time changes.</p>
         <ErrorBox error={err} />
         <div className="flex gap-2">
