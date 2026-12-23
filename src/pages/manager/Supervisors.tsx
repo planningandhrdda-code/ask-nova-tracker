@@ -2,7 +2,7 @@ import { Fragment, useState } from 'react'
 import { FileText, RefreshCw } from 'lucide-react'
 import { supabase } from '../../lib/supabase'
 import { byId, useLoad, useTeam } from '../../lib/hooks'
-import { Badge, Card, Empty, ErrorBox, Field, Loading, Modal, PageHeader, Rating, Success, avg, pct, shiftBadge } from '../../lib/ui'
+import { Badge, Card, ChatTypeChips, Empty, ErrorBox, Field, Loading, Modal, PageHeader, Rating, Success, avg, pct, shiftBadge } from '../../lib/ui'
 import { addDays, coverLabel, coverWindow, currentShift, fmtDate, fmtDateTime, fmtTime, minutesSince, todayCairo, weekStart } from '../../lib/time'
 import { exportExcel } from '../../lib/export'
 import { chatTypeCounts, chatTypeLabel, chatTypeOf, isCovered, reviewsNeeded, reviewLabel } from '../../lib/coverage'
@@ -421,7 +421,7 @@ function ShiftDetails({ s, people, interval, splitMap, onClose, onDelete }: { s:
         </div>
 
         <div>
-          <h3 className="font-semibold mb-2">Chat reviews (newest first)</h3>
+          <div className="mb-2 flex flex-wrap items-center gap-x-3 gap-y-1.5"><h3 className="font-semibold">Chat reviews (newest first)</h3><ChatTypeChips reviews={reviews} /></div>
           {!reviews.length ? <p className="text-slate-400">No chats reviewed yet.</p> : <div className="overflow-x-auto max-h-80 overflow-y-auto"><table className="tbl text-xs">
             <thead><tr><th>Time</th><th>Assistant</th><th>Student ID</th><th>Type</th><th>Resolved</th><th>Accuracy</th><th>Clarity</th><th>Tone</th><th>Comment</th></tr></thead>
             <tbody>{reviews.map((c: any) => <tr key={c.id}>

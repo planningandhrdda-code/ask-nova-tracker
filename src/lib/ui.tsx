@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react'
+import { chatTypeCounts } from './coverage'
 
 export function PageHeader({ title, subtitle, actions }: { title: ReactNode; subtitle?: ReactNode; actions?: ReactNode }) {
   return (
@@ -94,3 +95,19 @@ export const categoryLabel = (c?: string | null) => (c === 'on_ground' ? 'On-gro
 
 export const pct = (a: number, b: number) => (b ? Math.round((a / b) * 100) : 0)
 export const avg = (xs: number[]) => (xs.length ? Math.round((xs.reduce((s, x) => s + x, 0) / xs.length) * 10) / 10 : 0)
+
+/** Small coloured counts of review types: Total · Academic · Exam correction (corrected / not) · Other. */
+export function ChatTypeChips({ reviews }: { reviews: any[] }) {
+  if (!reviews.length) return null
+  const c = chatTypeCounts(reviews)
+  const other = c.nonAcademic - c.exam
+  const chip = (cls: string, label: ReactNode) => <span className={`whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] font-semibold ring-1 ring-inset ${cls}`}>{label}</span>
+  return (
+    <div className="flex flex-wrap items-center gap-1.5">
+      {chip('bg-slate-100 text-slate-700 ring-slate-200', `Total ${reviews.length}`)}
+      {chip('bg-sky-50 text-sky-700 ring-sky-200', `Academic ${c.academic}`)}
+      {chip('bg-amber-50 text-amber-700 ring-amber-200', <>Exam correction {c.exam}{c.exam > 0 && <span className="font-normal"> (✓ {c.corrected} · ✗ {c.notCorrected})</span>}</>)}
+      {chip('bg-slate-50 text-slate-600 ring-slate-200', `Other ${other}`)}
+    </div>
+  )
+}

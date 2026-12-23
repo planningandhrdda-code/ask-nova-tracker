@@ -5,7 +5,7 @@ import { supabase } from '../../lib/supabase'
 import { CHAT_TYPE_LABEL, type ChatType, chatTypeCounts, chatTypeLabel, isCovered, reviewsNeeded, reviewLabel } from '../../lib/coverage'
 import { useAuth } from '../../lib/auth'
 import { byId, useLoad, useTeam } from '../../lib/hooks'
-import { Badge, Card, Empty, ErrorBox, Field, Loading, Modal, PageHeader, Rating, Stat, Success, shiftBadge } from '../../lib/ui'
+import { Badge, Card, ChatTypeChips, Empty, ErrorBox, Field, Loading, Modal, PageHeader, Rating, Stat, Success, shiftBadge } from '../../lib/ui'
 import { COVER_HOURS, addDays, coverLabel, currentShift, fmtDate, fmtTime, minutesSince } from '../../lib/time'
 
 export default function SupervisorShift() {
@@ -178,6 +178,7 @@ export default function SupervisorShift() {
 
         <Card title="Supervision log" className="lg:col-span-2" actions={<button className="btn-secondary !py-1" onClick={() => setShowLog(!showLog)}>
           {showLog ? <ChevronDown size={14} /> : <ChevronRight size={14} />} {showLog ? 'Hide' : 'Show'} ({data.records.length + data.updates.length})</button>}>
+          <div className="mb-3"><ChatTypeChips reviews={data.records.flatMap((r: any) => r.chat_reviews ?? [])} /></div>
           {!showLog ? <p className="text-xs text-slate-400">Your reviews and updates on this shift. Tap Show to see them.</p> : !data.records.length && !data.updates.length ? <Empty>Nothing recorded yet.</Empty> : (
             <ul className="space-y-2 text-sm">
               {[...data.records.map((r: any) => ({ ...r, kind: 'review' })), ...data.updates.map((u: any) => ({ ...u, kind: 'update' }))]
