@@ -111,3 +111,11 @@ export function nextSunday(date: string) {
   const d = new Date(date + 'T12:00:00Z').getUTCDay() // 0 = Sunday
   return addDays(date, d === 0 ? 7 : 7 - d)
 }
+
+export const isFriday = (date: string) => new Date(date + 'T12:00:00Z').getUTCDay() === 5
+/** Places per shift for a day: Friday has its own numbers in Settings (empty = same as other days). */
+export function capFor(settings: any, date: string): { morning: number; night1: number; night3: number } {
+  const f = isFriday(date)
+  const v = (k: string) => Number((f && settings?.['fri_' + k] != null ? settings['fri_' + k] : settings?.[k]) ?? 0)
+  return { morning: v('morning_capacity'), night1: v('night1_capacity'), night3: v('night3_capacity') }
+}

@@ -1,0 +1,1 @@
+-- Applied via MCP 2026-12-22 as friday_capacity: app_settings.fri_morning_capacity / fri_night1_capacity / fri_night3_capacity (null = same as other days; set 7/4/3), enforce_shift_capacity uses them on Fridays.

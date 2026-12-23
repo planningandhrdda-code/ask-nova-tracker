@@ -4,7 +4,7 @@ import { supabase } from '../../lib/supabase'
 import { useAuth } from '../../lib/auth'
 import { byId, useLoad, useTeam } from '../../lib/hooks'
 import { Badge, Card, Loading, PageHeader, Success, categoryLabel } from '../../lib/ui'
-import { WEEK_DAYS, addDays, fmtDate, todayCairo, weekDates, weekStart, nightEndLabel, nightRule } from '../../lib/time'
+import { WEEK_DAYS, addDays, fmtDate, todayCairo, weekDates, weekStart, nightEndLabel, nightRule, capFor, isFriday } from '../../lib/time'
 import jsPDF from 'jspdf'
 import autoTable from 'jspdf-autotable'
 
@@ -24,10 +24,10 @@ export default function TeamSchedule() {
   const { data, loading, reload } = useLoad(async () => {
     const [e, s, lw] = await Promise.all([
       supabase.from('schedule_entries').select('*').gte('work_date', dates[0]).lte('work_date', dates[6]),
-      supabase.from('app_settings').select('min_per_shift, morning_capacity, night1_capacity, night3_capacity').single(),
+      supabase.from('app_settings').select('min_per_shift, morning_capacity, night1_capacity, night3_capacity, fri_morning_capacity, fri_night1_capacity, fri_night3_capacity').single(),
       supabase.from('low_shift_requests').select('user_id, status, shifts, reason').eq('week_start', dates[0]),
     ])
-    return { low: (lw.data ?? []) as any[], entries: e.data ?? [], min: s.data?.min_per_shift ?? 3, cap: { morning: s.data?.morning_capacity ?? 0, night1: s.data?.night1_capacity ?? 0, night3: s.data?.night3_capacity ?? 0 } as Record<string, number> }
+    return { low: (lw.data ?? []) as any[], entries: e.data ?? [], min: s.data?.min_per_shift ?? 3, capOf: (d: string) => capFor(s.data, d) as Record<string, number> }
   }, [start])
 
   if (loading || team.loading || !data) return <Loading />
@@ -50,7 +50,7 @@ export default function TeamSchedule() {
   const missing = [...(team.data ?? []).filter((p) => p.role === 'supervisor' && p.active), ...assistants].filter((p) => !data.entries.some((x: any) => x.user_id === p.id))
 
   // 3 AM places full on that night (assistants only), so finishing at 1 AM is allowed.
-  const threeFull = (d: string) => data.cap.night3 > 0 && data.entries.filter((x: any) => x.work_date === d && x.shift === 'night' && !x.end_time?.startsWith('01') && people[x.user_id]?.role === 'assistant' && people[x.user_id]?.category !== 'on_ground').length >= data.cap.night3
+  const threeFull = (d: string) => data.capOf(d).night3 > 0 && data.entries.filter((x: any) => x.work_date === d && x.shift === 'night' && !x.end_time?.startsWith('01') && people[x.user_id]?.role === 'assistant' && people[x.user_id]?.category !== 'on_ground').length >= data.capOf(d).night3
   async function setCell(uid: string, d: string, raw: string) {
     await supabase.from('schedule_entries').delete().eq('user_id', uid).eq('work_date', d)
     if (raw === 'office' || raw === 'home') {
@@ -145,7 +145,7 @@ export default function TeamSchedule() {
         </table></div>
         {isManager && <p className="text-xs text-slate-400 mt-6">Cells with an amber ring are not approved yet. Changing a cell saves and approves it.</p>}
       </Card>
-      <ShiftPlaces dates={dates} cap={data.cap} entries={data.entries.filter((x: any) => isAsst(x.user_id)).map((x: any) => ({ ...x, office: people[x.user_id]?.category === 'on_ground' }))}
+      <ShiftPlaces dates={dates} capOf={data.capOf} entries={data.entries.filter((x: any) => isAsst(x.user_id)).map((x: any) => ({ ...x, office: people[x.user_id]?.category === 'on_ground' }))}
         officeTotal={(team.data ?? []).filter((p) => p.role === 'assistant' && p.active && p.category === 'on_ground').length} />
       {(() => {
         const MIN_SHIFTS = 3
@@ -171,15 +171,16 @@ export default function TeamSchedule() {
 const slotOf = (x: any) => x.shift === 'morning' ? 'morning' : x.shift === 'night' ? (x.end_time?.startsWith('01') ? 'night1' : 'night3') : null
 
 // Night: everyone works 8 PM–1 AM (the 1 AM group + the 3 AM group); only the 3 AM group works 1–3 AM.
-export function ShiftPlaces({ dates, cap, entries: all, officeTotal = 0 }: { dates: string[]; cap: Record<string, number>; entries: any[]; officeTotal?: number }) {
+export function ShiftPlaces({ dates, capOf, entries: all, officeTotal = 0 }: { dates: string[]; capOf: (d: string) => Record<string, number>; entries: any[]; officeTotal?: number }) {
   // Places (capacity) are for online assistants; the office team is shown on its own line.
   const entries = all.filter((x) => !x.office)
   const officeOn = (d: string) => all.filter((x) => x.office && x.work_date === d && x.shift === 'morning')
-  const hasNight = cap.night1 > 0 || cap.night3 > 0
-  if (!cap.morning && !hasNight) return <Card className="mt-6" title="Shift places"><p className="text-sm text-slate-500">Set the number of assistants per shift in Settings to see which days still need people.</p></Card>
+  const anyCap = dates.some((d) => { const c = capOf(d); return c.morning > 0 || c.night1 > 0 || c.night3 > 0 })
+  if (!anyCap) return <Card className="mt-6" title="Shift places"><p className="text-sm text-slate-500">Set the number of assistants per shift in Settings to see which days still need people.</p></Card>
   const n = (d: string, k: string) => entries.filter((x) => x.work_date === d && slotOf(x) === k).length
-  const short = (d: string, k: string) => cap[k] > 0 ? Math.max(0, cap[k] - n(d, k)) : 0
+  const short = (d: string, k: string) => capOf(d)[k] > 0 ? Math.max(0, capOf(d)[k] - n(d, k)) : 0
   const day = (d: string) => {
+    const cap = capOf(d), hasNight = cap.night1 > 0 || cap.night3 > 0
     const rows: { label: string; sub?: string; have: number; c: number; need: number; bar: string; info?: boolean }[] = []
     if (officeTotal > 0 && !(dates.indexOf(d) === 6 && !officeOn(d).length)) {
       const o = officeOn(d), home = o.filter((x) => x.work_place === 'home').length
@@ -201,6 +202,9 @@ export function ShiftPlaces({ dates, cap, entries: all, officeTotal = 0 }: { dat
   const status = (d: string, i: number): 'green' | 'yellow' | 'red' => {
     const off = officeOn(d).length, m = n(d, 'morning'), ni = n(d, 'night1') + n(d, 'night3')
     const officeOk = (min: number) => i === 6 || officeTotal === 0 || off >= min
+    // Friday has its own numbers (Settings): full = green, up to 2 short in each = yellow.
+    if (isFriday(d)) { const c = capOf(d), cm = c.morning || 4, cn = c.night1 + c.night3 || 8
+      return m >= cm && ni >= cn ? 'green' : m >= cm - 2 && ni >= cn - 2 ? 'yellow' : 'red' }
     if (officeOk(4) && m >= 4 && ni >= 8) return 'green'
     if (officeOk(4) && m >= 2 && ni >= 6) return 'yellow'
     return 'red'
@@ -239,9 +243,9 @@ export function ShiftPlaces({ dates, cap, entries: all, officeTotal = 0 }: { dat
         <span className="flex items-center gap-1"><span className="w-3 h-3 rounded bg-emerald-200 border border-emerald-400" /> 4 office team + 4 morning online + 8 night</span>
         <span className="flex items-center gap-1"><span className="w-3 h-3 rounded bg-amber-200 border border-amber-400" /> 4 office team + 2 morning online + 6 night</span>
         <span className="flex items-center gap-1"><span className="w-3 h-3 rounded bg-rose-200 border border-rose-400" /> less than that</span>
-        <span className="text-slate-400">(Friday: office team is off, so only online and night count)</span>
+        <span className="text-slate-400">(Friday: office team is off; green = Friday places from Settings all filled)</span>
       </div>
-      <p className="text-xs text-slate-400 mt-2">Morning: the office team ({officeTotal}) works every morning except Friday and is not part of the {cap.morning} online places. Night: everyone works 8 PM – 1 AM ({cap.night1} who leave at 1 AM + {cap.night3} who stay); only the {cap.night3} who stay work 1 AM – 3 AM. Counts every assistant who picked the shift this week (approved or not). Numbers come from Settings → Assistants per shift.</p>
+      {(() => { const cap = capOf(dates[0]), fri = dates.find(isFriday), fc = fri ? capOf(fri) : null; return <p className="text-xs text-slate-400 mt-2">{fc && <>Friday: {fc.morning} morning online · {fc.night1 + fc.night3} night ({fc.night1} until 1 AM + {fc.night3} until 3 AM). </>}Other days: Morning: the office team ({officeTotal}) works every morning except Friday and is not part of the {cap.morning} online places. Night: everyone works 8 PM – 1 AM ({cap.night1} who leave at 1 AM + {cap.night3} who stay); only the {cap.night3} who stay work 1 AM – 3 AM. Counts every assistant who picked the shift this week (approved or not). Numbers come from Settings → Assistants per shift.</p> })()}
     </Card>
   )
 }

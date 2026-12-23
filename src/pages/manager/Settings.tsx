@@ -33,9 +33,14 @@ export default function Settings() {
         }}>
           <div className="grid md:grid-cols-2 gap-4">{NUM.map(([k, l]) => <Field key={k} label={l}><input className="input" type="number" min={1} value={data[k]} onChange={(e) => set(k, Number(e.target.value))} /></Field>)}</div>
           <div>
-            <h3 className="font-semibold text-slate-800">Assistants per shift (every day)</h3>
+            <h3 className="font-semibold text-slate-800">Assistants per shift (Saturday – Thursday)</h3>
             <p className="text-xs text-slate-500 mb-2">How many assistants can choose each shift. When a shift is full, assistants can't pick it in My Schedule. 0 = no limit. Night: the 1 AM and 3 AM people all work 8 PM – 1 AM; only the 3 AM people work 1 AM – 3 AM.</p>
             <div className="grid md:grid-cols-3 gap-4">{CAP.map(([k, l]) => <Field key={k} label={l}><input className="input" type="number" min={0} value={data[k] ?? 0} onChange={(e) => set(k, Math.max(0, Number(e.target.value)))} /></Field>)}</div>
+          </div>
+          <div>
+            <h3 className="font-semibold text-slate-800">Friday (its own numbers)</h3>
+            <p className="text-xs text-slate-500 mb-2">The office team is off on Friday, so Friday can have more online places. Leave a box empty to use the same number as the other days.</p>
+            <div className="grid md:grid-cols-3 gap-4">{CAP.map(([k, l]) => <Field key={k} label={`Friday · ${l}`}><input className="input" type="number" min={0} placeholder={String(data[k] ?? 0)} value={data['fri_' + k] ?? ''} onChange={(e) => set('fri_' + k, e.target.value === '' ? null : Math.max(0, Number(e.target.value)))} /></Field>)}</div>
           </div>
           <div className="grid md:grid-cols-3 gap-4">{TIMES.map(([k, l]) => <Field key={k} label={l}><input className="input" type="time" value={String(data[k]).slice(0, 5)} onChange={(e) => set(k, e.target.value)} /></Field>)}</div>
           <Field label="Schedule deadline day (for next week)"><select className="input !w-auto" value={data.schedule_deadline_dow} onChange={(e) => set('schedule_deadline_dow', Number(e.target.value))}>

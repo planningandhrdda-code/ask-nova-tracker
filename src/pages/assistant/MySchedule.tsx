@@ -3,7 +3,7 @@ import { supabase } from '../../lib/supabase'
 import { useAuth } from '../../lib/auth'
 import { useLoad } from '../../lib/hooks'
 import { Badge, Card, ErrorBox, Field, Loading, Modal, PageHeader, Success, shiftBadge } from '../../lib/ui'
-import { WEEK_DAYS, addDays, fmtDate, nightEndLabel, nightRule, todayCairo, weekDates, weekStart } from '../../lib/time'
+import { WEEK_DAYS, addDays, fmtDate, nightEndLabel, nightRule, todayCairo, weekDates, weekStart, capFor } from '../../lib/time'
 
 type Slot = 'morning' | 'night1' | 'night3'
 const SLOTS: { k: Slot; label: string }[] = [
@@ -67,9 +67,9 @@ export default function MySchedule() {
   const locked = data.entries.some((x: any) => x.approved)
   const isCurrentOrPast = start <= weekStart(todayCairo())
   const editable = !locked && !isCurrentOrPast
-  const cap: Record<Slot, number> = { morning: Number(data.settings?.morning_capacity ?? 0), night1: Number(data.settings?.night1_capacity ?? 0), night3: Number(data.settings?.night3_capacity ?? 0) }
+  const capOf = (d: string): Record<Slot, number> => capFor(data.settings, d)
   const others = (d: string, sl: Slot) => data.taken[`${d}|${sl}`] ?? 0
-  const isFull = (d: string, sl: Slot) => cap[sl] > 0 && others(d, sl) >= cap[sl]
+  const isFull = (d: string, sl: Slot) => capOf(d)[sl] > 0 && others(d, sl) >= capOf(d)[sl]
   const mine = (d: string, sl: Slot) => {
     const v = draft[d]
     if (sl === 'morning') return v === 'morning' || v === 'both'
@@ -81,7 +81,7 @@ export default function MySchedule() {
     if ((v === 'night' || v === 'both') && isFull(d, ends[d] === '01:00' ? 'night1' : 'night3'))
       setEnds({ ...ends, [d]: ends[d] === '01:00' ? '03:00' : '01:00' })
   }
-  const hasCaps = me.role === 'assistant' && !office && SLOTS.some((x) => cap[x.k] > 0)
+  const hasCaps = me.role === 'assistant' && !office && dates.some((d) => SLOTS.some((x) => capOf(d)[x.k] > 0))
   const startTime = (sh: string, place?: string) => sh === 'night' ? '20:00' : place === 'office' || (!place && me.category === 'on_ground') ? '10:00' : '09:00'
 
   const shiftCount = () => editable ? dates.reduce((t, d) => t + (draft[d] === 'both' ? 2 : draft[d] && draft[d] !== 'off' ? 1 : 0), 0) : data!.entries.filter((x: any) => x.shift !== 'off').length
@@ -134,7 +134,7 @@ export default function MySchedule() {
               <div key={d} className="rounded-lg border border-slate-200 p-3">
                 <div className="font-semibold text-sm">{WEEK_DAYS[i]}</div>
                 <div className="text-xs text-slate-400 mb-2">{fmtDate(d)}</div>
-                {hasCaps && <div className="mb-2 space-y-0.5">{SLOTS.filter((x) => cap[x.k] > 0).map((x) => {
+                {hasCaps && <div className="mb-2 space-y-0.5">{SLOTS.filter((x) => capOf(d)[x.k] > 0).map((x) => { const cap = capOf(d)
                   const left = Math.max(0, cap[x.k] - others(d, x.k) - (mine(d, x.k) ? 1 : 0))
                   return <div key={x.k} title={left === 0 ? 'Full' : `${left} of ${cap[x.k]} places left`} className={`flex justify-between gap-1 whitespace-nowrap text-[11px] rounded px-1.5 py-0.5 ${left === 0 ? 'bg-rose-100 text-rose-700 font-semibold' : 'bg-slate-50 text-slate-600'}`}>
                     <span>{x.label}</span><span className="font-semibold">{left}/{cap[x.k]}</span></div>
