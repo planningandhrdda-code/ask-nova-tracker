@@ -83,13 +83,14 @@ export const minutesSince = (ts: string) => Math.round((Date.now() - new Date(ts
 export const nightEndLabel = (end?: string | null) => (end?.startsWith('01') ? '1 AM' : '3 AM')
 // threeFull[i] = the 3 AM places on that night are already full. Those nights don't count against the
 // rule: if 3 AM is full, the assistant may finish at 1 AM.
-export function nightRule(ends: (string | null | undefined)[], threeFull: boolean[] = []): string | null {
+// Manager's rule (Dec 23): someone with 4 or more shifts that week may end every night at 1 AM.
+export function nightRule(ends: (string | null | undefined)[], threeFull: boolean[] = [], totalShifts = 0): string | null {
   const n = ends.length
-  if (!n) return null
+  if (!n || totalShifts >= 4) return null
   const late = ends.filter((e) => !e?.startsWith('01')).length
   const possible = ends.filter((e, i) => !e?.startsWith('01') || !threeFull[i]).length
   const need = Math.min(Math.ceil(n / 3), possible)
-  return late >= need ? null : `You have ${n} night shift${n > 1 ? 's' : ''}: at least ${need} must end at 3 AM (one in every three nights, unless 3 AM is full).`
+  return late >= need ? null : `You have ${n} night shift${n > 1 ? 's' : ''}: at least ${need} must end at 3 AM (one in every three nights, unless 3 AM is full or you take 4 shifts or more).`
 }
 
 // Supervisor cover hours inside a shift (time split, e.g. 8 PM-12 AM then 12-3 AM). Null = whole shift.

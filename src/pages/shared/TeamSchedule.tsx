@@ -83,7 +83,7 @@ export default function TeamSchedule() {
             <tr key={p.id}>
               <td className="whitespace-nowrap"><div className="font-medium">{p.full_name}</div><div className="text-xs text-slate-400">{p.role === 'supervisor' ? 'Supervisor' : `${categoryLabel(p.category)} · ${people[p.discussion_supervisor_id ?? '']?.full_name ?? 'no group'}`}</div>
                 {(() => { const ns = dates.flatMap((d) => cell(p.id, d).filter((x: any) => x.shift === 'night').map((x: any) => ({ d, end: x.end_time })))
-                  return nightRule(ns.map((x) => x.end), ns.map((x) => threeFull(x.d))) && <Badge tone="red">Too many 1 AM nights</Badge> })()}</td>
+                  return nightRule(ns.map((x) => x.end), ns.map((x) => threeFull(x.d)), dates.reduce((t, d) => t + cell(p.id, d).filter((x: any) => x.shift !== 'off').length, 0)) && <Badge tone="red">Too many 1 AM nights</Badge> })()}</td>
               {shownDates.map((d) => {
                 const xs = cell(p.id, d)
                 const nightEnd = xs.find((x: any) => x.shift === 'night')?.end_time?.startsWith('01') ? '1' : ''
