@@ -9,10 +9,10 @@ export async function loadMonth(month: string) {
   const { from, to } = workMonthRange(month)
   const [reps, revs, evals, lessons, disc, ednuva] = await Promise.all([
     fetchAll((a, b) => supabase.from('assistant_daily_reports').select('assistant_id, work_date, chats_resolved').gte('work_date', from).lte('work_date', to).order('id').range(a, b)),
-    fetchAll((a, b) => supabase.from('chat_reviews').select('accuracy, clarity, tone, supervision_records(assistant_id)').gte('created_at', from).lt('created_at', addDays(to, 1)).order('id').range(a, b)),
+    fetchAll((a, b) => supabase.from('chat_reviews').select('accuracy, clarity, tone, supervision_records!inner(assistant_id, supervisor_shifts!inner(work_date))').gte('supervision_records.supervisor_shifts.work_date', from).lte('supervision_records.supervisor_shifts.work_date', to).order('id').range(a, b)),
     supabase.from('monthly_evaluations').select('*').eq('month', month),
     supabase.from('lessons').select('id, lesson_views(user_id)').gte('released_on', from).lte('released_on', to),
-    supabase.from('discussion_attendance').select('assistant_id, attended, participation, discussion_sessions!inner(held_at)').gte('discussion_sessions.held_at', from).lt('discussion_sessions.held_at', addDays(to, 1)),
+    supabase.from('discussion_attendance').select('assistant_id, attended, participation, discussion_sessions!inner(held_at)').gte('discussion_sessions.held_at', from + 'T00:00:00+02:00').lt('discussion_sessions.held_at', addDays(to, 1) + 'T00:00:00+02:00'),
     ednuvaFor(from, to),
   ])
   return { month, from, to, reps: reps.data ?? [], revs: revs.data ?? [], evals: evals.data ?? [], lessons: lessons.data ?? [], disc: disc.data ?? [], ednuva }

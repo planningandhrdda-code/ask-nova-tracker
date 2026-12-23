@@ -1,4 +1,5 @@
 import { chatTypeLabel } from '../../lib/coverage'
+import { cleanShift } from '../../lib/coverage'
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { BellRing, RefreshCw } from 'lucide-react'
@@ -27,7 +28,7 @@ export default function ManagerDashboard() {
       supabase.from('shift_chat_messages').select('supervisor_id, sender_id, kind, body, is_announcement, seen_at, created_at').eq('work_date', cur.work_date).eq('shift', cur.shift).order('created_at').limit(3000),
       supabase.from('shift_chat_reads').select('supervisor_id, user_id, read_at').eq('work_date', cur.work_date).eq('shift', cur.shift),
     ])
-    return { sched: sched.data ?? [], att: att.data ?? [], reps: reps.data ?? [], sups: sups.data ?? [], inc: inc.data ?? [], settings: settings.data, live: liveCounts.data ?? [], asg: asg.data ?? [], chat: chat.data ?? [], chatReads: chatReads.data ?? [] }
+    return { sched: sched.data ?? [], att: att.data ?? [], reps: reps.data ?? [], sups: (sups.data ?? []).map(cleanShift), inc: inc.data ?? [], settings: settings.data, live: liveCounts.data ?? [], asg: asg.data ?? [], chat: chat.data ?? [], chatReads: chatReads.data ?? [] }
   })
   if (team.loading || !data) return <Loading />
 

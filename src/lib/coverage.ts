@@ -28,3 +28,9 @@ export function chatTypeCounts(reviews: any[]) {
   return { academic: ac, nonAcademic: ex + ot, exam: ex, corrected, notCorrected,
     text: `Academic ${ac} · Non-academic ${ex + ot} (exam correction ${ex}${ex ? `: ${corrected} corrected, ${notCorrected} not corrected` : ''})` }
 }
+
+/** A supervision record only counts if it has a chat review or a note (empty ones are left over from deleted reviews). */
+export const realRecs = <T extends { chat_reviews?: any[]; notes?: string | null; issues?: string | null }>(recs: T[] | null | undefined): T[] =>
+  (recs ?? []).filter((r) => (r.chat_reviews ? r.chat_reviews.length > 0 : true) || !!r.notes || !!r.issues)
+export const cleanShift = <T extends { supervision_records?: any[] } | null | undefined>(s: T): T =>
+  s ? ({ ...s, supervision_records: realRecs(s.supervision_records) } as T) : s

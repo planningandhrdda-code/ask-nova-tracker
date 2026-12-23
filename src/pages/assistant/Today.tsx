@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { realRecs } from '../../lib/coverage'
 import { Link } from 'react-router-dom'
 import { CheckCircle2, LogIn, LogOut, Minus, Plus } from 'lucide-react'
 import MyWeek from '../../components/MyWeek'
@@ -30,7 +31,7 @@ export default function AssistantToday() {
     // My discussion for this lesson (planned by my discussion supervisor).
     const disc = lesson.data && me.discussion_supervisor_id ? (await supabase.from('discussion_sessions').select('*, discussion_attendance(assistant_id, attended), profiles:supervisor_id(full_name)')
       .eq('lesson_id', lesson.data.id).eq('supervisor_id', me.discussion_supervisor_id).order('held_at')).data ?? [] : []
-    return { att: att.data, rep: rep.data, sched: sched.data ?? [], recs: recs.data ?? [], lesson: lesson.data, month: month.data ?? [], disc }
+    return { att: att.data, rep: rep.data, sched: sched.data ?? [], recs: realRecs(recs.data), lesson: lesson.data, month: month.data ?? [], disc }
   }, [workDate, shift])
 
 

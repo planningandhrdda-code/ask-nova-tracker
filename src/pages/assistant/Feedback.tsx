@@ -1,4 +1,5 @@
 import { chatTypeLabel, chatTypeOf } from '../../lib/coverage'
+import { realRecs } from '../../lib/coverage'
 import { supabase } from '../../lib/supabase'
 import { useAuth } from '../../lib/auth'
 import { useLoad } from '../../lib/hooks'
@@ -14,7 +15,7 @@ export default function Feedback() {
       supabase.from('monthly_evaluations').select('*').eq('assistant_id', me.id).order('month', { ascending: false }),
       supabase.from('discussion_attendance').select('*, discussion_sessions(held_at, lessons(title))').eq('assistant_id', me.id),
     ])
-    return { recs: recs.data ?? [], evals: evals.data ?? [], disc: disc.data ?? [] }
+    return { recs: realRecs(recs.data), evals: evals.data ?? [], disc: disc.data ?? [] }
   })
   if (loading || !data) return <Loading />
   return (

@@ -1,4 +1,5 @@
 import { Fragment, useState } from 'react'
+import { cleanShift } from '../../lib/coverage'
 import { FileText, RefreshCw } from 'lucide-react'
 import { supabase } from '../../lib/supabase'
 import { byId, useLoad, useTeam } from '../../lib/hooks'
@@ -35,7 +36,7 @@ export default function Supervisors() {
       supabase.rpc('split_resolved', { p_from: from < cur.work_date ? from : cur.work_date, p_to: to > cur.work_date ? to : cur.work_date }),
     ])
     const split: Record<string, number> = Object.fromEntries((sr.data ?? []).map((x: any) => [`${x.supervisor_shift_id}|${x.assistant_id}`, x.resolved]))
-    return { ss: ss.data ?? [], sched: sched.data ?? [], att: att.data ?? [], reps: reps.data ?? [], spots: spots.data ?? [], settings: settings.data, live: live.data ?? [], asg: asg.data ?? [], lc: lc.data ?? [], split, hasSplit: !sr.error }
+    return { ss: (ss.data ?? []).map(cleanShift), sched: sched.data ?? [], att: att.data ?? [], reps: reps.data ?? [], spots: spots.data ?? [], settings: settings.data, live: (live.data ?? []).map(cleanShift), asg: asg.data ?? [], lc: lc.data ?? [], split, hasSplit: !sr.error }
   }, [from, to])
 
   if (loading || team.loading || !data) return <Loading />
@@ -314,7 +315,7 @@ function ShiftDetails({ s, people, interval, splitMap, onClose, onDelete }: { s:
       supabase.from('supervisor_shifts').select('*, supervisor_updates(*), supervision_records(*, chat_reviews(*))').eq('id', s.id).maybeSingle(),
       supabase.from('supervisor_shifts').select('id, supervisor_id, cover_from, cover_to, final_submitted_at, supervision_records(assistant_id, created_at, notes, chat_reviews(*))').eq('work_date', s.work_date).eq('shift', s.shift),
     ])
-    return { sched: sched.data ?? [], att: att.data ?? [], reps: reps.data ?? [], live: live.data ?? [], asg: asg.data ?? [], spots: spots.data ?? [], s: fresh.data ?? s, team: teamQ.data ?? [] }
+    return { sched: sched.data ?? [], att: att.data ?? [], reps: reps.data ?? [], live: live.data ?? [], asg: asg.data ?? [], spots: spots.data ?? [], s: cleanShift(fresh.data ?? s), team: (teamQ.data ?? []).map(cleanShift) }
   }, [s.id])
   const sh = data?.s ?? s
   const [openA, setOpenA] = useState<string | null>(null)

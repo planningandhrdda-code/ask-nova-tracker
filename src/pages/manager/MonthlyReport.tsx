@@ -12,7 +12,9 @@ export default function MonthlyReport() {
   const { data, loading } = useLoad(() => loadMonth(month), [month])
   if (loading || team.loading || !data) return <Loading />
   const sups = (team.data ?? []).filter((p) => p.role === 'supervisor' && p.active)
-  const assistants = (team.data ?? []).filter((p) => p.role === 'assistant' && p.active)
+  // Active assistants + anyone (e.g. now inactive) who has reports or reviews in this month.
+  const withData = new Set([...data.reps.map((r: any) => r.assistant_id), ...data.revs.map((r: any) => r.supervision_records?.assistant_id)])
+  const assistants = (team.data ?? []).filter((p) => p.role === 'assistant' && (p.active || withData.has(p.id)))
   const all = assistants.map((a) => ({ a, s: statsFor(data, a.id) }))
   const top = [...all].sort((x, y) => y.s.responded - x.s.responded).slice(0, 10)
   const label = new Date(data.month + 'T12:00:00Z').toLocaleDateString('en-GB', { month: 'long', year: 'numeric' })

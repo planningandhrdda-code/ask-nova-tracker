@@ -18,7 +18,7 @@ export default function Analytics() {
     const [r, a, rev, lc] = await Promise.all([
       fetchAll((a, b) => supabase.from('assistant_daily_reports').select('*').gte('work_date', from).lte('work_date', to).order('id').range(a, b)),
       fetchAll((a, b) => supabase.from('attendance').select('*').gte('work_date', from).lte('work_date', to).order('id').range(a, b)),
-      fetchAll((a, b) => supabase.from('chat_reviews').select('accuracy, clarity, tone, created_at, supervision_records(assistant_id)').gte('created_at', from).lte('created_at', addDays(to, 1)).order('id').range(a, b)),
+      fetchAll((a, b) => supabase.from('chat_reviews').select('accuracy, clarity, tone, created_at, supervision_records!inner(assistant_id, supervisor_shifts!inner(work_date))').gte('supervision_records.supervisor_shifts.work_date', from).lte('supervision_records.supervisor_shifts.work_date', to).order('id').range(a, b)),
       fetchAll((a, b) => supabase.from('live_counts').select('assistant_id, work_date, shift, chats_resolved').gte('work_date', from).lte('work_date', to).order('assistant_id').order('work_date').order('shift').range(a, b)),
     ])
     const reps = r.data ?? []

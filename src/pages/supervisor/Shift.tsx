@@ -1,4 +1,5 @@
 import { Fragment, useEffect, useState } from 'react'
+import { realRecs } from '../../lib/coverage'
 import { AlertTriangle, CheckCircle2, ChevronDown, ChevronRight, Clock, LogIn, Plus, RefreshCw, Trash2, Users } from 'lucide-react'
 import MyWeek from '../../components/MyWeek'
 import { supabase } from '../../lib/supabase'
@@ -39,6 +40,7 @@ export default function SupervisorShift() {
     let updates: any[] = [], records: any[] = [], spots: any[] = [], teamRecs: any[] = [], split: any[] | null = null
     const shiftIds = (sups.data ?? []).map((x: any) => x.id)
     if (shiftIds.length) teamRecs = (await supabase.from('supervision_records').select('assistant_id, supervisor_shift_id, chat_reviews(id)').in('supervisor_shift_id', shiftIds)).data ?? []
+    teamRecs = realRecs(teamRecs)
     if (ss?.cover_from && ss?.cover_to) { const sr = await supabase.rpc('split_resolved', { p_from: workDate, p_to: workDate }); if (!sr.error) split = (sr.data ?? []).filter((x: any) => x.supervisor_shift_id === ss.id) }
     if (ss) {
       const [u, r, s] = await Promise.all([
@@ -46,7 +48,7 @@ export default function SupervisorShift() {
         supabase.from('supervision_records').select('*, chat_reviews(*)').eq('supervisor_shift_id', ss.id).order('created_at', { ascending: false }),
         supabase.from('spot_checks').select('*').eq('supervisor_id', me.id).is('responded_at', null),
       ])
-      updates = u.data ?? []; records = r.data ?? []; spots = s.data ?? []
+      updates = u.data ?? []; records = realRecs(r.data); spots = s.data ?? []
     }
     const onShift = Array.from(new Set([...(sched.data ?? []).map((x: any) => x.user_id), ...(att.data ?? []).map((x: any) => x.user_id)]))
     // A supervisor who already submitted the final report (time split: their hours ended) hands their assistants over.
