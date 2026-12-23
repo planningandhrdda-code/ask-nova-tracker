@@ -42,7 +42,7 @@ function HomeScreenSteps() {
       <ol className="space-y-1.5">
         <li>1. In Safari, tap <Share size={15} className="inline text-sky-600" /> <b>Share</b> (bottom of the screen).</li>
         <li>2. Tap <SquarePlus size={15} className="inline" /> <b>Add to Home Screen</b>, then <b>Add</b>.</li>
-        <li>3. Open <b>Ask Nova</b> from the new icon, sign in with your username and password, and go to <b>My Account</b>.</li>
+        <li>3. Open <b>Ask Nova</b> from the new icon, sign in (username and password, or <b>Sign in with my personal link</b> and paste it), and go to <b>My Account</b>.</li>
         <li>4. Tap <b>Turn on notifications</b> and press <b>Allow</b>.</li>
       </ol>
     </div>
