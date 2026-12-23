@@ -120,3 +120,12 @@ export function capFor(settings: any, date: string): { morning: number; night1: 
   const v = (k: string) => Number((f && settings?.['fri_' + k] != null ? settings['fri_' + k] : settings?.[k]) ?? 0)
   return { morning: v('morning_capacity'), night1: v('night1_capacity'), night3: v('night3_capacity') }
 }
+
+/** When assistants may fill the week that starts on Saturday `start`: from the Tuesday before it (00:00)
+ *  until the deadline day + time in Settings (default Thursday 23:00). Keys are "YYYY-MM-DD HH:MM" in Cairo time. */
+export function fillWindow(start: string, settings: any) {
+  const dow = Number(settings?.schedule_deadline_dow ?? 4) // 0 = Sunday … 6 = Saturday
+  let d = addDays(start, -1)
+  while (new Date(d + 'T12:00:00Z').getUTCDay() !== dow) d = addDays(d, -1)
+  return { open: `${addDays(start, -4)} 00:00`, close: `${d} ${String(settings?.schedule_deadline_time ?? '23:00').slice(0, 5)}` }
+}

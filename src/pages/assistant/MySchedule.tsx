@@ -3,7 +3,7 @@ import { supabase } from '../../lib/supabase'
 import { useAuth } from '../../lib/auth'
 import { useLoad } from '../../lib/hooks'
 import { Badge, Card, ErrorBox, Field, Loading, Modal, PageHeader, Success, shiftBadge } from '../../lib/ui'
-import { WEEK_DAYS, addDays, fmtDate, nightEndLabel, nightRule, todayCairo, weekDates, weekStart, capFor } from '../../lib/time'
+import { WEEK_DAYS, addDays, cairoParts, fmtDate, fillWindow, nightEndLabel, nightRule, todayCairo, weekDates, weekStart, capFor } from '../../lib/time'
 
 type Slot = 'morning' | 'night1' | 'night3'
 const SLOTS: { k: Slot; label: string }[] = [
@@ -66,7 +66,13 @@ export default function MySchedule() {
   if (loading || !data) return <Loading />
   const locked = data.entries.some((x: any) => x.approved)
   const isCurrentOrPast = start <= weekStart(todayCairo())
-  const editable = !locked && !isCurrentOrPast
+  // Assistants fill a week only from the Tuesday before it until the deadline (Thursday 11 PM by default).
+  const win = fillWindow(start, data.settings)
+  const nowKey = (() => { const c = cairoParts(); return `${c.date} ${String(c.hour).padStart(2, '0')}:${String(c.minute).padStart(2, '0')}` })()
+  const isAsst = me.role === 'assistant'
+  const notOpenYet = isAsst && !locked && !isCurrentOrPast && nowKey < win.open
+  const closed = isAsst && !locked && !isCurrentOrPast && nowKey >= win.close
+  const editable = !locked && !isCurrentOrPast && !notOpenYet && !closed
   const capOf = (d: string): Record<Slot, number> => capFor(data.settings, d)
   const others = (d: string, sl: Slot) => data.taken[`${d}|${sl}`] ?? 0
   const isFull = (d: string, sl: Slot) => capOf(d)[sl] > 0 && others(d, sl) >= capOf(d)[sl]
@@ -116,6 +122,8 @@ export default function MySchedule() {
   }
 
   const deadlineDay = WEEK_DAYS[(Number(data.settings?.schedule_deadline_dow ?? 4) + 1) % 7]
+  const t12 = (hm: string) => { const [h, m] = hm.split(':').map(Number); return `${h % 12 || 12}${m ? ':' + String(m).padStart(2, '0') : ''} ${h < 12 ? 'AM' : 'PM'}` }
+  const closeLabel = `${fmtDate(win.close.slice(0, 10))}, ${t12(win.close.slice(11))}`
 
   return (
     <>
@@ -126,8 +134,13 @@ export default function MySchedule() {
           <button className="btn-secondary" onClick={() => setStart(addDays(start, 7))}>Next →</button>
         </>} />
       <ErrorBox error={err} />{msg && <Success>{msg}</Success>}
-      <Card title={`Week of ${fmtDate(dates[0])}`} actions={locked ? <Badge tone="green">Approved</Badge> : data.entries.length ? <Badge tone="amber">Waiting for approval</Badge> : <Badge>Not submitted</Badge>}>
-        <div className="grid sm:grid-cols-7 gap-3">
+      <Card title={`Week of ${fmtDate(dates[0])}`} actions={locked ? <Badge tone="green">Approved</Badge> : notOpenYet ? <Badge tone="blue">Not open yet</Badge> : data.entries.length ? <Badge tone="amber">Waiting for approval</Badge> : <Badge>Not submitted</Badge>}>
+        {isAsst && !locked && !isCurrentOrPast && <div className={`mb-4 rounded-lg px-3 py-2 text-sm ${notOpenYet ? 'bg-sky-50 text-sky-800 ring-1 ring-sky-100' : closed ? 'bg-rose-50 text-rose-700 ring-1 ring-rose-100' : 'bg-emerald-50 text-emerald-800 ring-1 ring-emerald-100'}`}>
+          {notOpenYet ? <>🔒 This week opens for filling on <b>{fmtDate(win.open.slice(0, 10))}</b> and closes on <b>{closeLabel}</b>.</>
+            : closed ? <>⏰ The deadline for this week ({closeLabel}) has passed. {data.entries.length ? 'Your schedule is waiting for the manager\u2019s approval. ' : ''}To change anything, use <b>Request change</b> or <b>Manager help</b>.</>
+            : <>✏️ Open now. Save your schedule before <b>{closeLabel}</b>.</>}
+        </div>}
+        {!notOpenYet && <div className="grid sm:grid-cols-7 gap-3">
           {dates.map((d, i) => {
             const entries = data.entries.filter((x: any) => x.work_date === d)
             return (
@@ -157,7 +170,7 @@ export default function MySchedule() {
                 </>) : (
                   <div className="space-y-1">
                     {entries.length ? entries.map((x: any) => <div key={x.id} className="flex items-center gap-1 flex-wrap">{shiftBadge(x.shift)} {x.work_place && <Badge tone={x.work_place === 'home' ? 'blue' : 'gray'}>{x.work_place === 'home' ? 'From home' : 'On ground'}</Badge>} {x.start_time && <span className="text-xs text-slate-400">{x.start_time.slice(0, 5)}{x.shift === 'night' && ` → ${nightEndLabel(x.end_time)}`}</span>}
-                      {d >= todayCairo() && <button title="Delete this shift (entered by mistake)" className="text-xs text-rose-600 hover:underline" onClick={async () => {
+                      {d >= todayCairo() && !closed && <button title="Delete this shift (entered by mistake)" className="text-xs text-rose-600 hover:underline" onClick={async () => {
                         if (!window.confirm(`Delete your ${x.shift} shift on ${fmtDate(d)}?`)) return
                         setErr(null); setMsg(null)
                         const { error } = await supabase.from('schedule_entries').delete().eq('id', x.id)
@@ -169,11 +182,11 @@ export default function MySchedule() {
               </div>
             )
           })}
-        </div>
+        </div>}
         {editable && <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
           <p className="text-xs text-slate-500">{office ? <>Office team: you work every morning except Friday. For each day choose <b>on ground</b> (at the office, 10 AM) or <b>from home</b> (9 AM), or Off if you have a day off.</> : <>{hasCaps && <>Numbers under each day = places left / total places. Red = full, it can't be chosen. </>}{isSup ? 'Supervisors: night shifts are 8 PM – 3 AM.' : 'Night shifts: choose to finish at 1 AM or 3 AM. At least one night in every three must end at 3 AM, unless the 3 AM places are full. With 4 shifts or more, all nights can end at 1 AM.'}</>}</p>
           <button className="btn-primary" onClick={save}>Save schedule</button></div>}
-        {me.role === 'assistant' && (() => {
+        {me.role === 'assistant' && !notOpenYet && (() => {
           const k = shiftCount(); const low = data.low
           if (k >= MIN_SHIFTS) return null
           const same = low && low.shifts === k

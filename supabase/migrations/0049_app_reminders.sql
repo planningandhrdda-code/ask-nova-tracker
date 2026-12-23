@@ -7,3 +7,4 @@
 -- 3) app_reminders_tick(): net.http_post to edge fn app-reminders with x-hook-key from push_secret; pg_cron 'app-reminders' every 5 min.
 -- Edge fns: app-reminders v1 (verify_jwt off), push-send v2 (adds action 'push').
 -- 4) push_status(): manager-only list of who has phone notifications on (user_id, devices, device_names, last_ok_at, since). Used by Team page.
+-- 5) (no DB change) My Schedule: assistants can fill a week only from the Tuesday before it until the deadline in Settings (Thu 23:00). Client-side (fillWindow in time.ts).
