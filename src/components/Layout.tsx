@@ -9,6 +9,8 @@ import { useAuth } from '../lib/auth'
 import { usePending } from '../lib/pending'
 import { useShiftChatAlerts } from '../lib/shiftChat'
 import { supabase } from '../lib/supabase'
+import { PushBanner } from './PushCard'
+import { turnPushOff } from '../lib/push'
 
 type Tab = { to: string; label: string }
 type Item = { to: string; label: string; icon: any; group?: Tab[] }
@@ -116,7 +118,7 @@ export default function Layout() {
           <div className="px-3 text-sm font-medium truncate">{profile.full_name}</div>
           <div className="px-3 text-xs text-slate-400 capitalize mb-2">{profile.role}</div>
           <button className="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-sm text-slate-600 hover:bg-slate-50"
-            onClick={async () => { await supabase.auth.signOut(); nav('/login') }}>
+            onClick={async () => { await turnPushOff().catch(() => {}); await supabase.auth.signOut(); nav('/login') }}>
             <LogOut size={18} /> Sign out
           </button>
         </div>
@@ -129,6 +131,7 @@ export default function Layout() {
             <button className="rounded-md bg-white text-brand-700 font-semibold px-3 py-1" disabled={refreshing} onClick={() => { setRefreshing(true); setTimeout(() => setRefreshing(false), 5000); hardRefresh(newVersion || undefined) }}>{refreshing ? 'Refreshing…' : 'Refresh now'}</button>
           </div>
         )}
+        {loc.pathname !== '/account' && <PushBanner onOpen={() => nav('/account')} />}
         <header className="print:hidden sticky top-0 z-20 h-16 bg-white/80 backdrop-blur border-b border-slate-200 flex items-center justify-between px-4 lg:px-8">
           <button className="lg:hidden relative text-slate-600" onClick={() => setOpen(true)}><Menu />{chat.unread > 0 && <span className="absolute -top-1 -right-1.5 h-2.5 w-2.5 rounded-full bg-rose-600" />}</button>
           <div className="text-sm text-slate-500 hidden sm:block">

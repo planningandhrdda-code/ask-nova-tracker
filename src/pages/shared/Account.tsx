@@ -4,6 +4,7 @@ import { useAuth } from '../../lib/auth'
 import { adminCall } from '../../lib/admin'
 import { supabase, usernameToEmail } from '../../lib/supabase'
 import { Card, ErrorBox, Field, PageHeader, Success } from '../../lib/ui'
+import { PushCard } from '../../components/PushCard'
 
 export default function Account() {
   const { profile } = useAuth()
@@ -12,6 +13,7 @@ export default function Account() {
   return (
     <>
       <PageHeader title="My Account" subtitle={`${profile?.full_name} · username: ${profile?.username}`} />
+      <div className="mb-6"><PushCard /></div>
       <Card title="Change password" className="max-w-md">
         <form className="space-y-3" onSubmit={async (e) => {
           e.preventDefault(); setErr(null); setOk(false)

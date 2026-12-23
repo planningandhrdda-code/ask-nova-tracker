@@ -1,0 +1,4 @@
+-- Applied via Supabase MCP 2026-12-23 (web_push + save_push_subscription).
+-- push_subscriptions (one row per device endpoint, RLS own), push_secret (VAPID pair made by edge fn push-send, hook_key; service role only),
+-- rpc push_public_key(), rpc save_push_subscription(endpoint, p256dh, auth, device),
+-- trigger notifications_push (after insert on notifications) -> pg_net POST push-send {action:'notification', id} with x-hook-key.
