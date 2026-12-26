@@ -4,6 +4,9 @@ import { supabase, type Profile } from '../../lib/supabase'
 import { useAuth } from '../../lib/auth'
 import { useLoad, byId, useTeam } from '../../lib/hooks'
 import { ErrorBox, Field, Loading, Modal, PageHeader } from '../../lib/ui'
+import { NotesList, UploadNotesButton } from '../../components/TrainingNotes'
+import type { Note } from '../../lib/trainingNotes'
+import { Ring, initials } from '../../lib/visual'
 import { addDays, fmtDate, todayCairo, TZ } from '../../lib/time'
 
 type Plan = { id: string; title: string; description: string | null; start_date: string; end_date: string | null; archived: boolean; created_at: string }
@@ -13,7 +16,6 @@ type Prog = { item_id: string; trainee_id: string; watched_at: string | null; at
 const local = (ts?: string | null) => (ts ? new Date(ts).toLocaleString('sv-SE').replace(' ', 'T').slice(0, 16) : '')
 const cairoDate = (ts: string) => new Date(ts).toLocaleDateString('en-CA', { timeZone: TZ })
 const fmtWhen = (ts: string) => new Date(ts).toLocaleString('en-GB', { timeZone: TZ, weekday: 'short', day: '2-digit', month: 'short', hour: 'numeric', minute: '2-digit', hour12: true })
-const initials = (n?: string) => (n ?? '?').split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join('').toUpperCase()
 const daysBetween = (a: string, b: string) => Math.round((new Date(b + 'T12:00:00Z').getTime() - new Date(a + 'T12:00:00Z').getTime()) / 86400000)
 /** The day an item happens on: the discussion / workshop day, else the watch-by day. */
 const itemDay = (i: Item) => (i.discussion_at ? cairoDate(i.discussion_at) : i.due_date)
@@ -29,15 +31,16 @@ export default function Training() {
   const isTrainee = me.role === 'trainee'
   const canEdit = me.role === 'manager' || !!me.training_lead
   const data = useLoad(async () => {
-    const [p, m, i, g] = await Promise.all([
+    const [p, m, i, g, n] = await Promise.all([
       supabase.from('training_plans').select('*').order('start_date', { ascending: false }),
       supabase.from('training_plan_trainees').select('*'),
       supabase.from('training_items').select('*'),
       supabase.from('training_progress').select('*'),
+      supabase.from('training_notes').select('*').order('created_at'),
     ])
-    const err = p.error || m.error || i.error || g.error
+    const err = p.error || m.error || i.error || g.error || n.error
     if (err) throw err
-    return { plans: p.data as Plan[], members: m.data as { plan_id: string; trainee_id: string }[], items: i.data as Item[], progress: g.data as Prog[] }
+    return { plans: p.data as Plan[], members: m.data as { plan_id: string; trainee_id: string }[], items: i.data as Item[], progress: g.data as Prog[], notes: n.data as Note[] }
   })
   const [sel, setSel] = useState<string | null>(null)
   const [editPlan, setEditPlan] = useState<Partial<Plan> | null>(null)
@@ -103,7 +106,7 @@ export default function Training() {
                 </div>
               </button>) })}
         </div>}
-        {plan && <PlanView key={plan.id} plan={plan} items={itemsOf(plan.id)} trainees={traineesOf(plan.id)} people={people} prog={prog} pct={pct}
+        {plan && <PlanView key={plan.id} plan={plan} items={itemsOf(plan.id)} trainees={traineesOf(plan.id)} people={people} prog={prog} pct={pct} notes={d.notes}
           me={me} canEdit={canEdit} isTrainee={isTrainee} onEditPlan={() => setEditPlan(plan)} onEditItem={setEditItem} reload={data.reload} />}
       </>)}
 
@@ -114,29 +117,15 @@ export default function Training() {
   )
 }
 
-function Ring({ value, size = 56, light, label }: { value: number; size?: number; light?: boolean; label?: string }) {
-  const r = (size - 8) / 2; const c = 2 * Math.PI * r
-  return (
-    <div className="relative shrink-0" style={{ width: size, height: size }}>
-      <svg width={size} height={size} className="-rotate-90">
-        <circle cx={size / 2} cy={size / 2} r={r} fill="none" strokeWidth={6} className={light ? 'stroke-white/25' : 'stroke-slate-100'} />
-        <circle cx={size / 2} cy={size / 2} r={r} fill="none" strokeWidth={6} strokeLinecap="round" strokeDasharray={c} strokeDashoffset={c * (1 - value / 100)}
-          className={`transition-all duration-700 ${light ? 'stroke-white' : value >= 100 ? 'stroke-emerald-500' : 'stroke-brand-500'}`} />
-      </svg>
-      <div className={`absolute inset-0 flex items-center justify-center font-bold ${size < 52 ? 'text-[11px]' : 'text-sm'} ${light ? 'text-white' : 'text-slate-700'}`}>{label ?? `${value}%`}</div>
-    </div>
-  )
-}
-
 function Avatar({ name, tone = 'slate', title, size = 'h-8 w-8 text-xs' }: { name?: string; tone?: string; title?: string; size?: string }) {
   const tones: Record<string, string> = { slate: 'bg-slate-100 text-slate-500 ring-slate-200', green: 'bg-emerald-500 text-white ring-emerald-300', half: 'bg-sky-100 text-sky-700 ring-sky-300', brand: 'bg-brand-100 text-brand-700 ring-brand-200', red: 'bg-rose-100 text-rose-600 ring-rose-200' }
   return <span title={title ?? name} className={`inline-flex shrink-0 items-center justify-center rounded-full font-bold ring-2 ${size} ${tones[tone] ?? tones.slate}`}>{initials(name)}</span>
 }
 
-type ViewProps = { plan: Plan; items: Item[]; trainees: string[]; people: Record<string, Profile>; prog: (i: string, t: string) => Prog | undefined; pct: (pid: string, tids?: string[]) => number
+type ViewProps = { plan: Plan; items: Item[]; trainees: string[]; people: Record<string, Profile>; prog: (i: string, t: string) => Prog | undefined; pct: (pid: string, tids?: string[]) => number; notes: Note[]
   me: Profile; canEdit: boolean; isTrainee: boolean; onEditPlan: () => void; onEditItem: (i: Partial<Item>) => void; reload: () => void }
 
-function PlanView({ plan, items, trainees, people, prog, pct, me, canEdit, isTrainee, onEditPlan, onEditItem, reload }: ViewProps) {
+function PlanView({ plan, items, trainees, people, prog, pct, notes, me, canEdit, isTrainee, onEditPlan, onEditItem, reload }: ViewProps) {
   const today = todayCairo()
   const lastDay = plan.end_date ?? items.map(itemDay).filter(Boolean).sort().pop() ?? plan.start_date
   const totalDays = Math.max(1, daysBetween(plan.start_date, lastDay!) + 1)
@@ -217,7 +206,7 @@ function PlanView({ plan, items, trainees, people, prog, pct, me, canEdit, isTra
             <div key={w.no} className="mb-2">
               <div className="mb-3 ml-1 inline-flex items-center gap-2 rounded-full bg-slate-100 px-3 py-1 text-xs font-semibold text-slate-600">{w.no ? `Week ${w.no} · from ${fmtDate(w.from)}` : 'No date yet'}</div>
               <ol className="relative ml-5 border-l-2 border-dashed border-slate-200 pb-2">
-                {w.items.map((i) => <Step key={i.id} item={i} trainees={trainees} people={people} prog={prog} me={me} canEdit={canEdit} isTrainee={isTrainee} onEdit={() => onEditItem(i)} reload={reload} />)}
+                {w.items.map((i) => <Step key={i.id} item={i} notes={notes.filter((n) => n.item_id === i.id && trainees.includes(n.trainee_id))} trainees={trainees} people={people} prog={prog} me={me} canEdit={canEdit} isTrainee={isTrainee} onEdit={() => onEditItem(i)} reload={reload} />)}
               </ol>
             </div>
           ))}
@@ -253,7 +242,7 @@ function NextUp({ item, people, me }: { item: Item; people: Record<string, Profi
   )
 }
 
-function Step({ item, trainees, people, prog, me, canEdit, isTrainee, onEdit, reload }: { item: Item; trainees: string[]; people: Record<string, Profile>; prog: (i: string, t: string) => Prog | undefined
+function Step({ item, notes, trainees, people, prog, me, canEdit, isTrainee, onEdit, reload }: { item: Item; notes: Note[]; trainees: string[]; people: Record<string, Profile>; prog: (i: string, t: string) => Prog | undefined
   me: Profile; canEdit: boolean; isTrainee: boolean; onEdit: () => void; reload: () => void }) {
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState<string | null>(null)
@@ -315,11 +304,14 @@ function Step({ item, trainees, people, prog, me, canEdit, isTrainee, onEdit, re
             {!ws && (mine?.watched_at
               ? <button className="rounded-xl bg-emerald-50 px-3 py-2 text-sm font-semibold text-emerald-700 ring-1 ring-emerald-200" disabled={busy} onClick={() => confirm('Mark it as not watched?') && save(me.id, { watched_at: null })}><Check size={15} className="inline" /> Watched · {new Date(mine.watched_at).toLocaleDateString('en-GB', { timeZone: TZ, day: '2-digit', month: 'short' })}</button>
               : <button className="btn-primary" disabled={busy} onClick={() => save(me.id, { watched_at: new Date().toISOString() })}><PlayCircle size={15} /> I watched it</button>)}
+            {!ws && <UploadNotesButton itemId={item.id} userId={me.id} onDone={reload} onError={setErr} />}
             {(ws || item.discussion_at) && <span className={`rounded-xl px-3 py-2 text-sm ${mine?.attended ? 'bg-emerald-50 text-emerald-700' : mine?.attended === false ? 'bg-rose-50 text-rose-700' : 'bg-slate-50 text-slate-500'}`}>
               {mine?.attended ? `✓ Attended the ${ws ? 'workshop' : 'discussion'}` : mine?.attended === false ? `Marked absent from the ${ws ? 'workshop' : 'discussion'}` : `${ws ? 'Workshop' : 'Discussion'}: ${discPassed ? 'waiting for attendance' : 'coming up'}`}</span>}
             {hasDisc && mine?.attended && mine.rating && <span className="flex items-center gap-2 rounded-xl bg-amber-50 px-3 py-2 text-sm text-amber-800">Your rating <Stars value={mine.rating} /></span>}
           </div>
         )}
+
+        <NotesList notes={notes} people={people} me={me} canDelete={canEdit} reload={reload} />
 
         {/* Staff: every trainee's state */}
         {!isTrainee && trainees.length > 0 && (

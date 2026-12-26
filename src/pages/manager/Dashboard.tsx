@@ -2,11 +2,12 @@ import { chatTypeLabel } from '../../lib/coverage'
 import { cleanShift } from '../../lib/coverage'
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
-import { BellRing, RefreshCw } from 'lucide-react'
+import { AlertTriangle, BellRing, CheckCircle2, ChevronRight,  FileWarning, MessageCircleHeart, MessagesSquare, Moon, RefreshCw, ShieldCheck, Sun, SunMoon, UserX, Users, Zap } from 'lucide-react'
 import { usePending } from '../../lib/pending'
 import { supabase } from '../../lib/supabase'
 import { byId, useLoad, useTeam } from '../../lib/hooks'
-import { Badge, Card, Empty, Loading, Modal, PageHeader, Stat, avg, categoryLabel, shiftBadge } from '../../lib/ui'
+import { Badge, Empty, Loading, Modal, avg, categoryLabel, shiftBadge } from '../../lib/ui'
+import { Face, Hero, Panel, StatTile, heroBtn } from '../../lib/visual'
 import { coverWindow, currentShift, fmtDate, fmtTime, minutesSince, monthStart, nightEndLabel, shiftLive } from '../../lib/time'
 
 export default function ManagerDashboard() {
@@ -68,58 +69,77 @@ export default function ManagerDashboard() {
   const dayTotal = (sh?: string) => Object.entries(dayCounts).filter(([k]) => !sh || k.endsWith('|' + sh)).reduce((t, [, n]) => t + n, 0)
   const noReport = (live ? [] : onShiftIds).filter((id) => !data.reps.some((r: any) => r.assistant_id === id && r.shift === cur.shift))
 
+  // Resolved chats of one assistant on this shift: the submitted report, else the live count.
+  const resolvedOf = (id: string): number | null => {
+    const rep = data.reps.find((x: any) => x.assistant_id === id && x.shift === cur.shift)
+    return rep?.chats_resolved ?? data.live.find((x: any) => x.assistant_id === id && x.shift === cur.shift)?.chats_resolved ?? null
+  }
+  const shiftTotal = onShiftIds.reduce((t, id) => t + (resolvedOf(id) ?? 0), 0)
+  const best = Math.max(1, ...onShiftIds.map((id) => resolvedOf(id) ?? 0))
+  const noCheckIn = live ? onShiftIds.filter((id) => !data.att.some((a: any) => a.user_id === id && a.shift === cur.shift)) : []
+  const serious = unresolved.filter((i: any) => ['high', 'critical'].includes(i.severity))
+
   return (
     <>
-      <PageHeader title="Dashboard" subtitle={<>Current shift: {shiftBadge(cur.shift)} {fmtDate(cur.work_date)} {live ? <Badge tone="green">Live</Badge> : notStarted ? <Badge tone="blue">Starts {startsAt}</Badge> : <Badge>Between shifts</Badge>}</>}
-        actions={<button className="btn-secondary" disabled={loading} onClick={() => reload()}><RefreshCw size={16} className={loading ? 'animate-spin' : ''} /> {loading ? 'Refreshing…' : 'Refresh'}</button>} />
+      <Hero tone={cur.shift === 'night' ? 'night' : 'morning'} title="Dashboard"
+        eyebrow={<><span className="flex h-8 w-8 items-center justify-center rounded-full bg-white/20">{cur.shift === 'night' ? <Moon size={17} /> : <Sun size={17} />}</span> Current shift: <b className="text-white">{cur.shift === 'night' ? 'Night' : 'Morning'}</b></>}
+        subtitle={<span className="flex flex-wrap items-center gap-2">{fmtDate(cur.work_date)}
+          <span className="inline-flex items-center gap-1.5 rounded-full bg-white/20 px-2.5 py-0.5 text-xs font-semibold text-white">{live && <span className="h-2 w-2 animate-pulse rounded-full bg-emerald-300 motion-reduce:animate-none" />}{live ? 'Live' : notStarted ? `Starts ${startsAt}` : 'Between shifts'}</span></span>}
+        side={<button className={heroBtn} disabled={loading} onClick={() => reload()}><RefreshCw size={16} className={loading ? 'animate-spin' : ''} /> {loading ? 'Refreshing…' : 'Refresh'}</button>} />
       <PendingBanner />
-      <div className="grid grid-cols-2 md:grid-cols-4 xl:grid-cols-6 gap-3 mb-6">
-        <Stat label="Assistants" value={assistants.length} hint={`${assistants.filter((a) => a.category === 'online').length} online · ${assistants.filter((a) => a.category === 'on_ground').length} on-ground`} />
-        <Stat label="Working now" value={workingNow.length} hint={notStarted ? `${expectedNow.length} expected · starts ${startsAt}` : `of ${expectedNow.length} expected${afterOne ? ' (1–3 AM)' : ''}`} tone={workingNow.length < expectedNow.length && live ? 'warn' : 'default'} />
-        <Stat label="Assistants morning / night" value={`${morningIds.size} / ${nightIds.size}`} hint={`+ supervisors ${supMorning} / ${supNight}`} />
-        <Stat label="Supervisors active" value={supNow.filter((s: any) => !s.final_submitted_at).length} hint={`of ${supervisors.length}`} />
-        <Stat label="Resolved today" value={dayTotal()} hint={`Morning ${dayTotal('morning')} · Night ${dayTotal('night')} · ${data.reps.length} reports`} tone="good" />
-        <Stat label="Open incidents" value={unresolved.length} hint={`${data.inc.length} total`} tone={unresolved.some((i: any) => i.severity === 'critical') ? 'bad' : 'default'} />
+      <div className="mb-6 grid grid-cols-2 gap-3 md:grid-cols-3 2xl:grid-cols-6">
+        <StatTile icon={Users} hue="violet" label="Assistants" value={assistants.length} hint={`${assistants.filter((a) => a.category === 'online').length} online · ${assistants.filter((a) => a.category === 'on_ground').length} on-ground`} />
+        <StatTile icon={Zap} hue={workingNow.length < expectedNow.length && live ? 'amber' : 'emerald'} label="Working now" value={workingNow.length} meter={[workingNow.length, expectedNow.length]} hint={notStarted ? `${expectedNow.length} expected · starts ${startsAt}` : `of ${expectedNow.length} expected${afterOne ? ' (1–3 AM)' : ''}`} />
+        <StatTile icon={SunMoon} hue="indigo" label="Assistants morning / night" value={`${morningIds.size} / ${nightIds.size}`} hint={`+ supervisors ${supMorning} / ${supNight}`} />
+        <StatTile icon={ShieldCheck} hue="sky" label="Supervisors active" value={activeSups.length} hint={`of ${supervisors.length}`} />
+        <StatTile icon={MessageCircleHeart} hue="fuchsia" label="Resolved today" value={dayTotal()} hint={`Morning ${dayTotal('morning')} · Night ${dayTotal('night')} · ${data.reps.length} reports`} />
+        <StatTile icon={AlertTriangle} hue={unresolved.some((i: any) => i.severity === 'critical') ? 'rose' : 'amber'} label="Open incidents" value={unresolved.length} hint={`${data.inc.length} total`} />
       </div>
 
       {details && <ShiftDetails assistantId={details} name={people[details]?.full_name ?? ''} workDate={cur.work_date} shift={cur.shift} people={people} onClose={() => setDetails(null)} />}
       <div className="grid xl:grid-cols-3 gap-6">
-        <Card title={notStarted ? `Next shift: assistants (starts ${startsAt})` : 'Live shift: assistants'} className="xl:col-span-2">
+        <Panel icon={Users} hue="violet" title={notStarted ? `Next shift: assistants (starts ${startsAt})` : 'Live shift: assistants'} className="xl:col-span-2"
+          actions={onShiftIds.length > 0 && <span className="rounded-full bg-emerald-50 px-3 py-1 text-sm text-emerald-800 ring-1 ring-emerald-200">Resolved <b>{shiftTotal}</b> total</span>}>
           {!onShiftIds.length ? <Empty>No assistants scheduled for this shift.</Empty> : (
-            <div className="overflow-x-auto -m-5"><table className="tbl">
-              <thead><tr><th>Assistant</th><th>Category</th><th>Supervisor</th><th>Check-in</th><th>Status</th><th>Supervised</th><th className="whitespace-nowrap">Resolved <span className="ml-1 rounded-full bg-emerald-100 text-emerald-700 px-2 py-0.5 normal-case">{onShiftIds.reduce((t, id) => {
-                const r = data.reps.find((x: any) => x.assistant_id === id && x.shift === cur.shift)
-                const lc = data.live.find((x: any) => x.assistant_id === id && x.shift === cur.shift)
-                return t + (r ? r.chats_resolved : lc?.chats_resolved ?? 0)
-              }, 0)} total</span></th><th></th></tr></thead>
-              <tbody>{onShiftIds.map((id) => {
-                const a = data.att.find((x: any) => x.user_id === id && x.shift === cur.shift)
-                const rep = data.reps.find((r: any) => r.assistant_id === id && r.shift === cur.shift)
-                const supd = supNow.some((s: any) => s.supervision_records.some((r: any) => r.assistant_id === id))
-                const p = people[id]
-                return <tr key={id}>
-                  <td className="font-medium">{p?.full_name}</td><td>{categoryLabel(p?.category)}</td><td className="whitespace-nowrap">{supOf(id).map((x: string) => people[x]?.full_name?.split(' ')[0]).join(' / ') || <span className="text-slate-400">—</span>}</td>
-                  <td>{a ? fmtTime(a.check_in_at) : notStarted ? <Badge tone="blue">Starts {data.sched.find((x: any) => x.user_id === id && x.shift === cur.shift)?.start_time?.slice(0, 5) ?? startsAt}</Badge> : <Badge tone="red">Not checked in</Badge>}</td>
-                  <td>{a && !a.check_out_at ? <Badge tone="green">Working</Badge> : a ? <Badge>Checked out</Badge> : '—'}</td>
-                  <td>{supd ? <Badge tone="green">Yes</Badge> : notStarted && !a ? <span className="text-slate-400">—</span> : <Badge tone="amber">Not yet</Badge>}</td>
-                  <td>{(() => {
-                    // While the assistant is still working the number keeps changing (even after they pressed Submit), so it's "so far".
-                    // It becomes final once they check out or the shift ends.
-                    const lc = data.live.find((x: any) => x.assistant_id === id && x.shift === cur.shift)
-                    const n = rep?.chats_resolved ?? lc?.chats_resolved
-                    const working = live && a && !a.check_out_at
-                    if (n == null && !a) return notStarted ? <span className="text-slate-400">—</span> : <Badge tone={live ? 'gray' : 'red'}>Missing</Badge>
-                    return <span className="whitespace-nowrap"><span className="font-semibold">{n ?? 0}</span>{' '}
-                      {working ? <span className="text-xs text-slate-400">so far</span> : rep ? <span className="text-xs text-emerald-600">final</span> : <Badge tone="red">No report</Badge>}
-                      {rep && <span className="block text-[10px] text-emerald-600">✓ report sent</span>}</span>
-                  })()}</td>
-                  <td><button className="text-xs text-brand-700 underline whitespace-nowrap" onClick={() => setDetails(id)}>See details</button></td>
-                </tr>
-              })}</tbody></table></div>
+            <ul className="grid gap-3 sm:grid-cols-2">{onShiftIds.map((id) => {
+              const a = data.att.find((x: any) => x.user_id === id && x.shift === cur.shift)
+              const rep = data.reps.find((r: any) => r.assistant_id === id && r.shift === cur.shift)
+              const supd = supNow.some((s: any) => s.supervision_records.some((r: any) => r.assistant_id === id))
+              const p = people[id]
+              const n = resolvedOf(id)
+              // While the assistant is still working the number keeps changing (even after they pressed Submit), so it's "so far".
+              // It becomes final once they check out or the shift ends.
+              const working = live && a && !a.check_out_at
+              const row = (k: string, v: any) => <div className="flex items-center justify-between gap-2"><dt className="text-slate-500">{k}</dt><dd className="text-right font-medium text-slate-700">{v}</dd></div>
+              return <li key={id}>
+                <button type="button" onClick={() => setDetails(id)} className={`group flex h-full w-full flex-col rounded-2xl p-4 text-left ring-1 transition hover:shadow-md ${a && !a.check_out_at ? 'bg-emerald-50/40 ring-emerald-200' : !a && !notStarted ? 'bg-rose-50/40 ring-rose-200' : 'bg-white ring-slate-200'}`}>
+                  <div className="flex w-full items-center gap-3">
+                    <Face name={p?.full_name} size="h-11 w-11 text-sm" />
+                    <div className="min-w-0 flex-1"><div className="truncate font-semibold text-slate-800">{p?.full_name}</div><div className="text-xs text-slate-500">{categoryLabel(p?.category)}</div></div>
+                    {a && !a.check_out_at ? <Badge tone="green">Working</Badge> : a ? <Badge>Checked out</Badge> : null}
+                  </div>
+                  <div className="mt-3 w-full">
+                    <div className="flex items-end justify-between gap-2">
+                      {n == null && !a ? <span className="text-sm text-slate-500">Resolved {notStarted ? '—' : <Badge tone={live ? 'gray' : 'red'}>Missing</Badge>}</span>
+                        : <span><span className="text-2xl font-bold text-slate-900">{n ?? 0}</span> <span className="text-xs text-slate-500">resolved {working ? 'so far' : rep ? '· final' : ''}</span></span>}
+                      {rep ? <span className="text-xs font-medium text-emerald-700">✓ report sent</span> : a && !working && <Badge tone="red">No report</Badge>}
+                    </div>
+                    <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-slate-200/80"><div className="h-full rounded-full bg-fuchsia-500" style={{ width: `${((n ?? 0) / best) * 100}%` }} /></div>
+                  </div>
+                  <dl className="mt-3 w-full space-y-1.5 text-xs">
+                    {row('Supervisor', supOf(id).map((x: string) => people[x]?.full_name?.split(' ')[0]).join(' / ') || '—')}
+                    {row('Check-in', a ? fmtTime(a.check_in_at) : notStarted ? <Badge tone="blue">Starts {data.sched.find((x: any) => x.user_id === id && x.shift === cur.shift)?.start_time?.slice(0, 5) ?? startsAt}</Badge> : <Badge tone="red">Not checked in</Badge>)}
+                    {row('Supervised', supd ? <Badge tone="green">Yes</Badge> : notStarted && !a ? '—' : <Badge tone="amber">Not yet</Badge>)}
+                  </dl>
+                  <span className="mt-auto flex items-center gap-1 pt-3 text-xs font-semibold text-brand-700">See details <ChevronRight size={14} className="transition group-hover:translate-x-0.5" /></span>
+                </button>
+              </li>
+            })}</ul>
           )}
-        </Card>
+        </Panel>
 
-        <Card title="Supervisors now">
+        <div className="min-w-0 space-y-6">
+        <Panel icon={ShieldCheck} hue="sky" title="Supervisors now">
           {!activeSups.length ? <Empty>{notStarted ? `The shift starts at ${startsAt}. Supervisors show here once they check in.` : "No supervisor is on shift right now."}</Empty> : (
             <ul className="space-y-3">{supervisors.filter((s) => activeSups.some((x: any) => x.supervisor_id === s.id)).map((s) => {
               const ss = activeSups.find((x: any) => x.supervisor_id === s.id)
@@ -127,16 +147,20 @@ export default function ManagerDashboard() {
               const lastUpd = [...ss.supervisor_updates.map((u: any) => u.created_at)].sort().pop() ?? ss.check_in_at
               const late = !ss.final_submitted_at && minutesSince(lastUpd) > interval + grace
               const cover = new Set(ss.supervision_records.map((r: any) => r.assistant_id)).size
-              return <li key={s.id} className="text-sm rounded-lg border border-slate-200 p-3">
-                <div className="flex justify-between"><span className="font-medium">{s.full_name}</span>{ss.final_submitted_at ? <Badge tone="green">Shift completed</Badge> : late ? <Badge tone="red">Update overdue</Badge> : <Badge tone="blue">On shift</Badge>}</div>
-                <div className="text-xs text-slate-500 mt-1">In {fmtTime(ss.check_in_at)} · {ss.supervisor_updates.length} updates · {cover} assistants · {ss.supervision_records.reduce((n: number, r: any) => n + r.chat_reviews.length, 0)} chats · last activity {fmtTime(last)}</div>
+              const chats = ss.supervision_records.reduce((n: number, r: any) => n + r.chat_reviews.length, 0)
+              return <li key={s.id} className={`rounded-2xl p-3 text-sm ring-1 ${late ? 'bg-rose-50/50 ring-rose-200' : 'bg-sky-50/50 ring-sky-200'}`}>
+                <div className="flex items-center gap-3"><Face name={s.full_name} />
+                  <div className="min-w-0 flex-1"><div className="truncate font-semibold text-slate-800">{s.full_name}</div><div className="text-xs text-slate-500">In {fmtTime(ss.check_in_at)} · last activity {fmtTime(last)}</div></div>
+                  {late ? <Badge tone="red">Update overdue</Badge> : <Badge tone="blue">On shift</Badge>}</div>
+                <div className="mt-3 grid grid-cols-3 gap-2 text-center">{([[ss.supervisor_updates.length, 'updates'], [cover, 'assistants'], [chats, 'chats']] as const).map(([v, l]) => (
+                  <div key={l} className="rounded-xl bg-white py-1.5"><div className="text-lg font-bold leading-tight text-slate-900">{v}</div><div className="text-xs text-slate-500">{l}</div></div>))}</div>
               </li>
             })}</ul>
           )}
           <Link to="/supervisors" className="text-sm text-brand-700 underline mt-4 inline-block">Supervision details & spot checks →</Link>
-        </Card>
+        </Panel>
 
-        <Card title="Shift chats" actions={<Link to="/shift-chat" className="text-sm text-brand-700 underline">Open</Link>}>
+        <Panel icon={MessagesSquare} hue="fuchsia" title="Shift chats" actions={<Link to="/shift-chat" className="text-sm text-brand-700 underline">Open</Link>}>
           {(() => {
             const bySup: Record<string, any[]> = {}
             for (const m of data.chat) (bySup[m.supervisor_id] ??= []).push(m)
@@ -148,24 +172,40 @@ export default function ManagerDashboard() {
               const fromAsst = ms.filter((m: any) => m.sender_id !== id)
               const supRead = data.chatReads.find((r: any) => r.supervisor_id === id && r.user_id === id)?.read_at
               const unseen = fromAsst.filter((m: any) => !supRead || new Date(m.created_at) > new Date(supRead)).length
-              return <li key={id}><Link to="/shift-chat" className="block rounded-lg border border-slate-200 p-3 text-sm hover:bg-slate-50">
-                <div className="flex justify-between gap-2"><span className="font-medium">{people[id]?.full_name}</span><span className="text-xs text-slate-500">{ms.length} messages{unseen ? <> · <span className="font-semibold text-amber-600">{unseen} not seen by supervisor</span></> : ''}</span></div>
+              return <li key={id}><Link to="/shift-chat" className="flex items-center gap-3 rounded-2xl bg-fuchsia-50/40 p-3 text-sm ring-1 ring-fuchsia-200 hover:bg-fuchsia-50"><Face name={people[id]?.full_name} /><div className="min-w-0 flex-1">
+                <div className="flex flex-wrap justify-between gap-x-2"><span className="font-semibold text-slate-800">{people[id]?.full_name}</span><span className="text-xs text-slate-500">{ms.length} messages{unseen ? <> · <span className="font-semibold text-amber-700">{unseen} not seen by supervisor</span></> : ''}</span></div>
                 <div className="mt-1 truncate text-xs text-slate-500">{last ? <>{last.is_announcement ? '📢 ' : ''}<b>{people[last.sender_id]?.full_name?.split(' ')[0]}:</b> {last.kind === 'photo' ? '📷 Photo' : last.kind === 'voice' ? '🎤 Voice note' : last.body} · {fmtTime(last.created_at)}</> : 'No messages yet'}</div>
-              </Link></li>
+              </div></Link></li>
             })}</ul>
           })()}
-        </Card>
+        </Panel>
+        </div>
 
-        <Card title="Needs attention" className="xl:col-span-3">
-          <ul className="text-sm space-y-2">
-            {onShiftIds.filter((id) => live && !data.att.some((a: any) => a.user_id === id && a.shift === cur.shift)).map((id) => <li key={'a' + id}><Badge tone="red">No check-in</Badge> {people[id]?.full_name}</li>)}
-            {noReport.map((id) => <li key={'r' + id}><Badge tone="amber">No daily report</Badge> {people[id]?.full_name}</li>)}
-            {unresolved.filter((i: any) => ['high', 'critical'].includes(i.severity)).map((i: any) => <li key={i.id}><Badge tone="red">{i.severity}</Badge> <Link className="underline" to="/incidents">{i.title}</Link></li>)}
-            {!onShiftIds.length && !unresolved.length && <li className="text-slate-400">All good.</li>}
-          </ul>
-        </Card>
+        <Panel icon={BellRing} hue="rose" title="Needs attention" className="xl:col-span-3">
+          {!noCheckIn.length && !noReport.length && !serious.length ? (
+            <div className="flex items-center gap-3 rounded-2xl bg-emerald-50 p-4 text-sm font-semibold text-emerald-800 ring-1 ring-emerald-200"><CheckCircle2 size={20} /> All good.</div>
+          ) : (
+            <div className="grid gap-3 md:grid-cols-3">
+              {noCheckIn.length > 0 && <Attention icon={UserX} tone="rose" title="No check-in" names={noCheckIn.map((id) => people[id]?.full_name)} />}
+              {noReport.length > 0 && <Attention icon={FileWarning} tone="amber" title="No daily report" names={noReport.map((id) => people[id]?.full_name)} />}
+              {serious.length > 0 && <div className="rounded-2xl bg-rose-50 p-4 ring-1 ring-rose-200">
+                <div className="mb-3 flex items-center gap-2 text-sm font-semibold text-rose-800"><AlertTriangle size={17} /> Incidents ({serious.length})</div>
+                <ul className="space-y-2 text-sm">{serious.map((i: any) => <li key={i.id}><Badge tone="red">{i.severity}</Badge> <Link className="underline" to="/incidents">{i.title}</Link></li>)}</ul>
+              </div>}
+            </div>
+          )}
+        </Panel>
       </div>
     </>
+  )
+}
+
+function Attention({ icon: Icon, tone, title, names }: { icon: any; tone: 'rose' | 'amber'; title: string; names: (string | undefined)[] }) {
+  return (
+    <div className={`rounded-2xl p-4 ring-1 ${tone === 'rose' ? 'bg-rose-50 text-rose-800 ring-rose-200' : 'bg-amber-50 text-amber-800 ring-amber-200'}`}>
+      <div className="mb-3 flex items-center gap-2 text-sm font-semibold"><Icon size={17} /> {title} ({names.length})</div>
+      <ul className="flex flex-wrap gap-2">{names.map((n, i) => <li key={i} className="flex items-center gap-2 rounded-full bg-white py-1 pl-1 pr-3 text-sm text-slate-700"><Face name={n} size="h-6 w-6 text-[10px]" /> {n}</li>)}</ul>
+    </div>
   )
 }
 
@@ -241,7 +281,7 @@ function PendingBanner() {
     { n: p.incidents, label: 'open incident', to: '/incidents' },
   ].filter((x) => x.n > 0)
   return (
-    <div className="mb-6 rounded-xl border-2 border-rose-200 bg-rose-50 px-4 py-3 flex flex-wrap items-center gap-x-4 gap-y-2">
+    <div className="mb-6 rounded-2xl border border-rose-200 bg-gradient-to-r from-rose-50 to-orange-50 px-4 py-3 shadow-sm flex flex-wrap items-center gap-x-4 gap-y-2">
       <span className="flex items-center gap-2 font-semibold text-rose-700"><BellRing size={18} /> {p.total} new request{p.total > 1 ? 's' : ''} waiting for you</span>
       {items.map((x) => <Link key={x.label} to={x.to} className="rounded-full bg-white border border-rose-200 px-3 py-1 text-sm text-rose-700 hover:bg-rose-100"><b>{x.n}</b> {x.label}{x.n > 1 ? 's' : ''} →</Link>)}
     </div>

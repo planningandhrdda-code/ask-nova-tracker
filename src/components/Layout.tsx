@@ -74,14 +74,15 @@ export default function Layout() {
 
   useEffect(() => {
     if (!profile) return
-    const load = () => supabase.from('notifications').select('id', { count: 'exact', head: true }).is('read_at', null).eq('user_id', profile.id)
+    const load = () => supabase.from('notifications').select('id', { count: 'exact', head: true }).is('read_at', null).is('deleted_at', null).eq('user_id', profile.id)
       .then(({ count }) => setUnread(count ?? 0))
     load()
+    window.addEventListener('notifications-changed', load)
     // Check every 2 minutes, but only while the app is open on screen; check right away when coming back to it.
     const t = setInterval(() => { if (document.visibilityState === 'visible') load() }, 120000)
     const onVis = () => { if (document.visibilityState === 'visible') load() }
     document.addEventListener('visibilitychange', onVis)
-    return () => { clearInterval(t); document.removeEventListener('visibilitychange', onVis) }
+    return () => { clearInterval(t); window.removeEventListener('notifications-changed', load); document.removeEventListener('visibilitychange', onVis) }
   }, [profile])
 
   const newVersion = useNewVersion()
