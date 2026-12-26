@@ -130,7 +130,7 @@ export default function Supervisors() {
 
   const liveBySup: Record<string, any> = Object.fromEntries(data.live.map((s: any) => [s.supervisor_id, s]))
   const liveSups = summary.filter((x) => liveBySup[x.sup.id])
-  const otherSups = summary.filter((x) => !liveBySup[x.sup.id])
+  const otherSups = summary.filter((x) => !liveBySup[x.sup.id] && x.shifts > 0)   // only who took a shift in the chosen period
 
   async function deleteShift(s: any) {
     if (!window.confirm(`Delete ${people[s.supervisor_id]?.full_name}'s ${s.shift} shift on ${fmtDate(s.work_date)}?\n\nIts updates, chat reviews and assistant split will be deleted too, and it will no longer count in the supervisor's numbers. This can't be undone.`)) return
@@ -217,7 +217,7 @@ export default function Supervisors() {
           <div key={s.sup.id} className="min-w-0 overflow-hidden rounded-3xl bg-white shadow-sm ring-1 ring-slate-200 transition hover:shadow-md">
             <div className="flex items-center gap-3 bg-gradient-to-r from-violet-100 via-fuchsia-50 to-amber-50 p-4">
               <Face name={s.sup.full_name} size="h-11 w-11 text-sm" />
-              <div className="min-w-0 flex-1"><div className="truncate font-semibold text-slate-800">{s.sup.full_name}</div><div className="mt-0.5"><Badge>Not on shift</Badge></div></div>
+              <div className="min-w-0 flex-1"><div className="truncate font-semibold text-slate-800">{s.sup.full_name}</div><div className="mt-0.5"><Badge>Not on shift now</Badge></div></div>
               <button className="btn-secondary !py-1 !px-2.5 rounded-full text-xs whitespace-nowrap" onClick={() => setSpotFor(s.sup.id)}><Crosshair size={13} /> Spot check</button>
             </div>
             <div className="grid grid-cols-2 gap-2 p-4 text-sm">{metrics(s)}</div>
