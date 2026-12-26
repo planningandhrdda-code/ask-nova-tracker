@@ -1,5 +1,5 @@
 -- The manager can count a late spot check as if it was answered on time (the real answer time stays as it is).
-alter table public.spot_checks add column if not exists counted_at timestamptz, add column if not exists counted_by uuid references public.profiles(id) on delete set null;
+alter table public.spot_checks add column if not exists counted_at timestamptz, add column if not exists counted_by uuid references public.profiles(id);
 
 create or replace function public.set_spot_counted(p_id uuid, p_counted boolean) returns void
 language plpgsql security definer set search_path to 'public' as $$
@@ -21,5 +21,4 @@ begin
   end if;
   return new;
 end $$;
-drop trigger if exists spot_checks_counted_guard on public.spot_checks;
-create trigger spot_checks_counted_guard before update on public.spot_checks for each row execute function public.trg_spot_counted_guard();
+create or replace trigger spot_checks_counted_guard before update on public.spot_checks for each row execute function public.trg_spot_counted_guard();
