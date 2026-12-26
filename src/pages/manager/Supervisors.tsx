@@ -22,7 +22,7 @@ export default function Supervisors() {
   const [msg, setMsg] = useState<string | null>(null)
   const [allShifts, setAllShifts] = useState(false)
 
-  const { data, loading, reload } = useLoad(async () => {
+  const { data, loading, reload } = useLoad(async (quiet) => {
     const cur = currentShift()
     const [ss, sched, att, reps, spots, settings, live, asg, lc, sr] = await Promise.all([
       supabase.from('supervisor_shifts').select('*, supervisor_updates(*), supervision_records(*, chat_reviews(*))').gte('work_date', from).lte('work_date', to).order('work_date', { ascending: false }),
@@ -37,9 +37,10 @@ export default function Supervisors() {
       // Resolved chats inside each time-split supervisor's hours (empty if not available).
       supabase.rpc('split_resolved', { p_from: from < cur.work_date ? from : cur.work_date, p_to: to > cur.work_date ? to : cur.work_date }),
     ])
+    if (quiet && [ss, sched, att, reps, spots, settings, live, asg, lc, sr].some((x) => x.error)) throw new Error('refresh failed')
     const split: Record<string, number> = Object.fromEntries((sr.data ?? []).map((x: any) => [`${x.supervisor_shift_id}|${x.assistant_id}`, x.resolved]))
     return { ss: (ss.data ?? []).map(cleanShift), sched: sched.data ?? [], att: att.data ?? [], reps: reps.data ?? [], spots: spots.data ?? [], settings: settings.data, live: (live.data ?? []).map(cleanShift), asg: asg.data ?? [], lc: lc.data ?? [], split, hasSplit: !sr.error }
-  }, [from, to])
+  }, [from, to], from === to)   // one day: numbers follow the shift by themselves
 
   if (loading || team.loading || !data) return <Loading />
   const interval = data.settings?.update_interval_minutes ?? 60
@@ -340,7 +341,7 @@ function Calibration({ from, to, people }: { from: string; to: string; people: R
 
 // Everything a supervisor did in one shift (live or past): assistants, reviews, updates, spot checks.
 function ShiftDetails({ s, people, interval, splitMap, onClose, onDelete }: { s: any; people: Record<string, any>; interval: number; splitMap: Record<string, number> | null; onClose: () => void; onDelete: () => void }) {
-  const { data } = useLoad(async () => {
+  const { data } = useLoad(async (quiet) => {
     const dayStart = new Date(`${s.work_date}T00:00:00+02:00`).toISOString()
     const dayEnd = new Date(`${addDays(s.work_date, 1)}T06:00:00+02:00`).toISOString()
     const [sched, att, reps, live, asg, spots, fresh, teamQ] = await Promise.all([
@@ -353,8 +354,9 @@ function ShiftDetails({ s, people, interval, splitMap, onClose, onDelete }: { s:
       supabase.from('supervisor_shifts').select('*, supervisor_updates(*), supervision_records(*, chat_reviews(*))').eq('id', s.id).maybeSingle(),
       supabase.from('supervisor_shifts').select('id, supervisor_id, cover_from, cover_to, final_submitted_at, supervision_records(assistant_id, created_at, notes, chat_reviews(*))').eq('work_date', s.work_date).eq('shift', s.shift),
     ])
+    if (quiet && [sched, att, reps, live, asg, spots, fresh, teamQ].some((x) => x.error)) throw new Error('refresh failed')
     return { sched: sched.data ?? [], att: att.data ?? [], reps: reps.data ?? [], live: live.data ?? [], asg: asg.data ?? [], spots: spots.data ?? [], s: cleanShift(fresh.data ?? s), team: (teamQ.data ?? []).map(cleanShift) }
-  }, [s.id])
+  }, [s.id], !s.final_submitted_at)
   const sh = data?.s ?? s
   const [openA, setOpenA] = useState<string | null>(null)
   // Every chat reviewed for one assistant on this shift, by any supervisor on it (newest first).

@@ -26,8 +26,10 @@ export default function SupervisorShift() {
   const [, tick] = useState(0)
   useEffect(() => { const t = setInterval(() => tick((x) => x + 1), 30000); return () => clearInterval(t) }, [])
 
-  const { data, loading, reload } = useLoad(async () => {
-    const { data: ss } = await supabase.from('supervisor_shifts').select('*').eq('supervisor_id', me.id).eq('work_date', workDate).eq('shift', shift).maybeSingle()
+  const { data, loading, reload } = useLoad(async (quiet) => {
+    const check = (...rs: { error: any }[]) => { if (quiet && rs.some((x) => x.error)) throw new Error('refresh failed') }
+    const mineQ = await supabase.from('supervisor_shifts').select('*').eq('supervisor_id', me.id).eq('work_date', workDate).eq('shift', shift).maybeSingle()
+    check(mineQ); const ss = mineQ.data
     const [sched, att, reps, settings, asg, sups, lc] = await Promise.all([
       supabase.from('schedule_entries').select('user_id').eq('work_date', workDate).eq('shift', shift),
       supabase.from('attendance').select('*').eq('work_date', workDate).eq('shift', shift),
@@ -37,17 +39,19 @@ export default function SupervisorShift() {
       supabase.from('supervisor_shifts').select('id, supervisor_id, final_submitted_at, cover_from, cover_to').eq('work_date', workDate).eq('shift', shift),
       supabase.from('live_counts').select('assistant_id, chats_resolved').eq('work_date', workDate).eq('shift', shift),
     ])
+    check(sched, att, reps, settings, asg, sups, lc)
     let updates: any[] = [], records: any[] = [], spots: any[] = [], teamRecs: any[] = [], split: any[] | null = null
     const shiftIds = (sups.data ?? []).map((x: any) => x.id)
-    if (shiftIds.length) teamRecs = (await supabase.from('supervision_records').select('assistant_id, supervisor_shift_id, chat_reviews(id)').in('supervisor_shift_id', shiftIds)).data ?? []
+    if (shiftIds.length) { const tr = await supabase.from('supervision_records').select('assistant_id, supervisor_shift_id, chat_reviews(id)').in('supervisor_shift_id', shiftIds); check(tr); teamRecs = tr.data ?? [] }
     teamRecs = realRecs(teamRecs)
-    if (ss?.cover_from && ss?.cover_to) { const sr = await supabase.rpc('split_resolved', { p_from: workDate, p_to: workDate }); if (!sr.error) split = (sr.data ?? []).filter((x: any) => x.supervisor_shift_id === ss.id) }
+    if (ss?.cover_from && ss?.cover_to) { const sr = await supabase.rpc('split_resolved', { p_from: workDate, p_to: workDate }); check(sr); if (!sr.error) split = (sr.data ?? []).filter((x: any) => x.supervisor_shift_id === ss.id) }
     if (ss) {
       const [u, r, s] = await Promise.all([
         supabase.from('supervisor_updates').select('*').eq('supervisor_shift_id', ss.id).order('created_at', { ascending: false }),
         supabase.from('supervision_records').select('*, chat_reviews(*)').eq('supervisor_shift_id', ss.id).order('created_at', { ascending: false }),
         supabase.from('spot_checks').select('*').eq('supervisor_id', me.id).is('responded_at', null),
       ])
+      check(u, r, s)
       updates = u.data ?? []; records = realRecs(r.data); spots = s.data ?? []
     }
     const onShift = Array.from(new Set([...(sched.data ?? []).map((x: any) => x.user_id), ...(att.data ?? []).map((x: any) => x.user_id)]))
@@ -59,7 +63,7 @@ export default function SupervisorShift() {
     // Who took each assistant before any hand-over (to tell inherited assistants apart).
     const takenFirst: Record<string, string> = Object.fromEntries((asg.data ?? []).map((x: any) => [x.assistant_id, x.supervisor_id]))
     return { ss, onShift, assigned, takenFirst, finished: [...finished], otherSups, others, teamRecs, split, att: att.data ?? [], reps: reps.data ?? [], live: lc.data ?? [], updates, records, spots, settings: settings.data }
-  }, [workDate, shift])
+  }, [workDate, shift], true)
 
   async function run(fn: () => PromiseLike<{ error: any }>, msg: string) {
     setErr(null); setOk(null)
