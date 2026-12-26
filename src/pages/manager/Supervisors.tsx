@@ -7,7 +7,7 @@ import { Badge, ChatTypeChips, Empty, ErrorBox, Field, Loading, Modal, Rating, S
 import { addDays, coverLabel, coverWindow, currentShift, fmtDate, fmtDateTime, fmtTime, minutesSince, todayCairo, weekStart } from '../../lib/time'
 import { DateTile, Face, Hero, Panel, Ring, heroBtn, heroBtnGhost } from '../../lib/visual'
 import { exportExcel } from '../../lib/export'
-import { chatTypeCounts, chatTypeLabel, chatTypeOf, coverageLabel, coverageTone, coveragePct, isCovered, reviewLabel } from '../../lib/coverage'
+import { chatTypeCounts, chatTypeLabel, chatTypeOf, coverageLabel, coverageTone, coveragePct, reviewLabel, reviewTone } from '../../lib/coverage'
 
 
 export default function Supervisors() {
@@ -422,7 +422,7 @@ function ShiftDetails({ s, people, interval, splitMap, onClose, onDelete }: { s:
                   const reported = data.reps.find((x: any) => x.assistant_id === id)?.chats_resolved
                   return <>{rep?.chats_resolved ?? '—'}{reported != null && rv > reported && <div><Badge tone="red">Mismatch: {rv} reviewed as resolved</Badge></div>}</>
                 })()}</td>
-                <td>{mine.includes(id) ? <Badge tone={isCovered(n, resolvedOf(id)) ? 'green' : n ? 'amber' : 'red'}>{reviewLabel(n, resolvedOf(id))}</Badge> : n}</td>
+                <td>{mine.includes(id) ? <Badge tone={reviewTone(n, resolvedOf(id))}>{reviewLabel(n, resolvedOf(id))}</Badge> : n}</td>
                 <td>{last ? fmtTime(last) : '—'}</td>
                 <td>{rs.length ? `${rs.filter((r: any) => r.acknowledged_at).length}/${rs.length}` : '—'}</td>
               </tr>

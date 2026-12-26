@@ -1,20 +1,18 @@
-// An assistant is "covered" when the supervisor reviewed at least half of the chats the assistant resolved in that shift.
-export const COVERAGE_SHARE = 0.5
-
-/** How many reviews are needed for an assistant who resolved `resolved` chats (unknown count: at least 1). */
-export const reviewsNeeded = (resolved: number | null | undefined) =>
-  resolved == null ? 1 : Math.ceil(resolved * COVERAGE_SHARE)
-
-export const isCovered = (reviewed: number, resolved: number | null | undefined) =>
-  resolved === 0 ? true : reviewed >= reviewsNeeded(resolved)
-
-/** Coverage % = chats reviewed ÷ chats resolved (at most 100). Null when nothing was resolved yet. */
+/** Coverage % = chats reviewed ÷ chats resolved (rounded down, at most 100). Null when nothing was resolved yet. */
 export const coveragePct = (reviewed: number, resolved: number) =>
-  resolved > 0 ? Math.min(100, Math.round((reviewed / resolved) * 100)) : null
+  resolved > 0 ? Math.min(100, Math.floor((reviewed * 100) / resolved)) : null
 export const coverageLabel = (c: number | null) => (c == null ? '—' : `${c}%`)
 /** Coverage colour (manager's rule): 85–100% green, 75–85% yellow, under 75% red. */
 export const coverageTone = (c: number | null): 'default' | 'good' | 'warn' | 'bad' =>
   c == null ? 'default' : c >= 85 ? 'good' : c >= 75 ? 'warn' : 'bad'
+
+/** Badge colour for one assistant, same bands. Unknown resolved count: green once anything is reviewed. */
+export const reviewTone = (reviewed: number, resolved: number | null | undefined): 'green' | 'amber' | 'red' => {
+  if (resolved == null) return reviewed ? 'green' : 'red'
+  return ({ default: 'green', good: 'green', warn: 'amber', bad: 'red' } as const)[coverageTone(coveragePct(reviewed, resolved))]
+}
+/** An assistant counts as supervised from 75% (the alert in run_alerts() uses the same rule). */
+export const isCovered = (reviewed: number, resolved: number | null | undefined) => reviewTone(reviewed, resolved) !== 'red'
 
 /** "reviewed/resolved" label, e.g. "36/72". */
 export function reviewLabel(reviewed: number, resolved: number | null | undefined) {

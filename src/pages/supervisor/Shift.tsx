@@ -3,7 +3,7 @@ import { realRecs } from '../../lib/coverage'
 import { AlertTriangle, CheckCircle2, ChevronDown, ChevronRight, Clock, LogIn, Plus, RefreshCw, Trash2, Users } from 'lucide-react'
 import MyWeek from '../../components/MyWeek'
 import { supabase } from '../../lib/supabase'
-import { CHAT_TYPE_LABEL, type ChatType, chatTypeCounts, chatTypeLabel, coverageLabel, coverageTone, coveragePct, isCovered, reviewLabel } from '../../lib/coverage'
+import { CHAT_TYPE_LABEL, type ChatType, chatTypeCounts, chatTypeLabel, coverageLabel, coverageTone, coveragePct, isCovered, reviewLabel, reviewTone } from '../../lib/coverage'
 import { useAuth } from '../../lib/auth'
 import { byId, useLoad, useTeam } from '../../lib/hooks'
 import { Badge, Card, ChatTypeChips, Empty, ErrorBox, Field, Loading, Modal, PageHeader, Rating, Stat, Success, shiftBadge } from '../../lib/ui'
@@ -95,7 +95,7 @@ export default function SupervisorShift() {
   const lastUpdate = data.updates[0]?.created_at ?? ss.check_in_at
   const sinceLast = minutesSince(lastUpdate)
   const overdue = !done && sinceLast > interval + (data.settings?.update_grace_minutes ?? 15)
-  // Supervised = at least 50% of the assistant's resolved chats reviewed.
+  // Supervised = at least 75% of the assistant's resolved chats reviewed.
   // It counts the reviews of every supervisor on this shift (so a time split shares the work).
   const reviewedOf = (id: string) => data.teamRecs.filter((r: any) => r.assistant_id === id).reduce((t: number, r: any) => t + r.chat_reviews.length, 0)
   const resolvedOf = (id: string) => (data.reps.find((x: any) => x.assistant_id === id) ?? data.live.find((x: any) => x.assistant_id === id))?.chats_resolved
@@ -146,7 +146,7 @@ export default function SupervisorShift() {
         {!done && <UpdateForm onShift={mine} att={data.att} people={people} shiftId={ss.id} onDone={() => { setOk('Update sent.'); reload() }} interval={interval} sinceLast={sinceLast} />}
 
         <Card title="Coverage (my assistants)" actions={!done && <button className="btn-primary !py-1" onClick={() => setReviewFor('')}><Plus size={14} /> Add review</button>}>
-          <p className="text-xs text-slate-500 -mt-1 mb-4">Review at least <b>half</b> of each assistant's resolved chats. Green = done. Reviews by the other supervisor on this shift count too. <b>Got it</b> = how many of your feedback reviews the assistant confirmed reading. Tap a name to see your feedback.</p>
+          <p className="text-xs text-slate-500 -mt-1 mb-4">Review at least <b>75%</b> of each assistant's resolved chats. <b>Green</b> = 85–100%, <b>yellow</b> = 75–85%, <b>red</b> = under 75%. Reviews by the other supervisor on this shift count too. <b>Got it</b> = how many of your feedback reviews the assistant confirmed reading. Tap a name to see your feedback.</p>
           {!mine.length ? <Empty>{onShift.length ? 'All assistants on this shift were taken by other supervisors.' : 'No assistants scheduled or checked in for this shift yet.'}</Empty> : (
             <div className="overflow-x-auto -mx-5 -my-5"><table className="tbl"><thead><tr><th>Assistant</th><th>Reviewed / resolved</th><th title="Your feedback the assistant confirmed with Got it">Got it</th><th>Check-in</th><th>Report</th><th /></tr></thead>
               <tbody>{mine.map((id) => {
@@ -158,7 +158,7 @@ export default function SupervisorShift() {
                 return <Fragment key={id}><tr className="cursor-pointer" onClick={() => setOpenA(isOpen ? null : id)}>
                   <td className="font-medium"><span className="inline-flex items-center gap-1">{isOpen ? <ChevronDown size={14} className="text-slate-400" /> : <ChevronRight size={14} className="text-slate-400" />}{people[id]?.full_name}</span>{inheritedFrom(id) ? <span className="ml-1 text-[10px] text-slate-400">(from {people[inheritedFrom(id)!]?.full_name?.split(' ')[0]})</span> : !data.assigned[id] && <span className="ml-1 text-[10px] text-slate-400">(not taken)</span>}</td>
                   <td>{(() => { const n = reviewedOf(id); void recs
-                    return <Badge tone={isCovered(n, resolvedOf(id)) ? 'green' : n ? 'amber' : 'red'}>{reviewLabel(n, resolvedOf(id))}</Badge> })()}</td>
+                    return <Badge tone={reviewTone(n, resolvedOf(id))}>{reviewLabel(n, resolvedOf(id))}</Badge> })()}</td>
                   <td>{recs.length ? <Badge tone={got === recs.length ? 'green' : got ? 'amber' : 'red'}>{got}/{recs.length}</Badge> : <span className="text-slate-400">—</span>}</td>
                   <td>{a ? fmtTime(a.check_in_at) : <Badge tone="red">No</Badge>}</td>
                   <td>{rep ? `${rep.chats_resolved} resolved` : resolvedOf(id) != null ? `${resolvedOf(id)} so far` : '—'}</td>
