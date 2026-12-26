@@ -4,7 +4,7 @@ import { AlertTriangle, BellRing, CalendarDays, Clock, Crosshair, Download, File
 import { supabase } from '../../lib/supabase'
 import { byId, useLoad, useTeam } from '../../lib/hooks'
 import { Badge, ChatTypeChips, Empty, ErrorBox, Field, Loading, Modal, Rating, Success, avg, pct, shiftBadge } from '../../lib/ui'
-import { addDays, coverLabel, coverWindow, currentShift, fmtDate, fmtDateTime, fmtTime, minutesSince, todayCairo, weekStart } from '../../lib/time'
+import { addDays, coverLabel, coverWindow, currentShift, fmtDate, fmtDateTime, fmtTime, minutesSince, todayCairo, weekStart, workDayOf } from '../../lib/time'
 import { DateTile, Face, Hero, Panel, Ring, heroBtn, heroBtnGhost } from '../../lib/visual'
 import { exportExcel } from '../../lib/export'
 import { chatTypeCounts, chatTypeLabel, chatTypeOf, coverageLabel, coverageTone, coveragePct, reviewLabel, reviewTone } from '../../lib/coverage'
@@ -29,7 +29,7 @@ export default function Supervisors() {
       supabase.from('schedule_entries').select('user_id, work_date, shift').gte('work_date', from).lte('work_date', to).neq('shift', 'off'),
       supabase.from('attendance').select('user_id, work_date, shift').gte('work_date', from).lte('work_date', to),
       supabase.from('assistant_daily_reports').select('assistant_id, work_date, shift, chats_resolved').gte('work_date', from).lte('work_date', to),
-      supabase.from('spot_checks').select('*').gte('sent_at', from).order('sent_at', { ascending: false }),
+      supabase.from('spot_checks').select('*').gte('sent_at', from).lte('sent_at', `${addDays(to, 1)}T06:00:00+02:00`).order('sent_at', { ascending: false }),
       supabase.from('app_settings').select('*').single(),
       supabase.from('supervisor_shifts').select('*, supervisor_updates(*), supervision_records(*, chat_reviews(*))').eq('work_date', cur.work_date).eq('shift', cur.shift).is('final_submitted_at', null),
       supabase.from('shift_assignments').select('work_date, shift, assistant_id, supervisor_id').gte('work_date', from).lte('work_date', to),
@@ -39,7 +39,7 @@ export default function Supervisors() {
     ])
     if (quiet && [ss, sched, att, reps, spots, settings, live, asg, lc, sr].some((x) => x.error)) throw new Error('refresh failed')
     const split: Record<string, number> = Object.fromEntries((sr.data ?? []).map((x: any) => [`${x.supervisor_shift_id}|${x.assistant_id}`, x.resolved]))
-    return { ss: (ss.data ?? []).map(cleanShift), sched: sched.data ?? [], att: att.data ?? [], reps: reps.data ?? [], spots: spots.data ?? [], settings: settings.data, live: (live.data ?? []).map(cleanShift), asg: asg.data ?? [], lc: lc.data ?? [], split, hasSplit: !sr.error }
+    return { ss: (ss.data ?? []).map(cleanShift), sched: sched.data ?? [], att: att.data ?? [], reps: reps.data ?? [], spots: (spots.data ?? []).filter((x: any) => { const d = workDayOf(x.sent_at); return d >= from && d <= to }), settings: settings.data, live: (live.data ?? []).map(cleanShift), asg: asg.data ?? [], lc: lc.data ?? [], split, hasSplit: !sr.error }
   }, [from, to], from === to)   // one day: numbers follow the shift by themselves
 
   if (loading || team.loading || !data) return <Loading />
@@ -83,7 +83,7 @@ export default function Supervisors() {
       expected, updates: s.supervisor_updates.length,
       missed: Math.max(0, expected - s.supervisor_updates.length), chats, lateMin: Math.round((new Date(s.check_in_at).getTime() - win.start.getTime()) / 60000),
       batch: s.supervision_records.length >= 3 && lateEntries / s.supervision_records.length > 0.7,
-      ack: pct(s.supervision_records.filter((r: any) => r.acknowledged_at).length, s.supervision_records.length), inconsistent, mismatchIds, resolvedTotal, hours: passedMin / 60,
+      ack: pct(s.supervision_records.filter((r: any) => r.acknowledged_at).length, s.supervision_records.length), inconsistent, mismatchIds, resolvedTotal,
     }
   }
 
@@ -91,7 +91,7 @@ export default function Supervisors() {
     const shifts = data.ss.filter((s: any) => s.supervisor_id === sup.id)
     const st = shifts.map(shiftStats)
     const spots = data.spots.filter((s: any) => s.supervisor_id === sup.id)
-    const onTime = spots.filter((s: any) => s.responded_at && s.responded_at <= s.due_at).length
+    const onTime = spots.filter(spotOk).length
     const reviews = shifts.flatMap((s: any) => s.supervision_records.flatMap((r: any) => r.chat_reviews))
     const calibrated = reviews.filter((c: any) => c.manager_accuracy && c.accuracy)
     return {
@@ -99,7 +99,7 @@ export default function Supervisors() {
       updates: st.reduce((n, x) => n + x.updates, 0), missed: st.reduce((n, x) => n + x.missed, 0),
       coverage: coveragePct(st.reduce((n, x) => n + x.chats, 0), st.reduce((n, x) => n + x.resolvedTotal, 0)),
       running: shifts.filter((s: any) => !s.final_submitted_at && data.live.some((l: any) => l.id === s.id)).length,
-      chats: st.reduce((n, x) => n + x.chats, 0), hours: st.reduce((n, x) => n + x.hours, 0), resolvedTotal: st.reduce((n, x) => n + x.resolvedTotal, 0), avgLate: avg(st.map((x) => Math.max(0, x.lateMin))),
+      chats: st.reduce((n, x) => n + x.chats, 0), resolvedTotal: st.reduce((n, x) => n + x.resolvedTotal, 0), avgLate: avg(st.map((x) => Math.max(0, x.lateMin))),
       ack: avg(st.map((x) => x.ack)), batch: st.filter((x) => x.batch).length, inconsistent: st.reduce((n, x) => n + x.inconsistent, 0),
       mismatchNames: shifts.flatMap((sh: any, i: number) => st[i].mismatchIds.map((id) => `${people[id]?.full_name ?? '?'} (${fmtDate(sh.work_date)})`)),
       spots: spots.length, spotsOnTime: onTime,
@@ -108,14 +108,13 @@ export default function Supervisors() {
   })
 
   // Ranking score out of 100 (only things the supervisor controls).
-  // Reviews are compared per hour worked, so a supervisor who covered only part of a shift isn't penalised.
-  const perHour = (x: { chats: number; hours: number }) => x.chats / Math.max(0.5, x.hours)
-  const maxPerHour = Math.max(0.01, ...summary.filter((x) => x.shifts).map(perHour))
+  // Reviews are compared by the total number each supervisor did in the chosen period.
+  const maxReviews = Math.max(1, ...summary.map((x) => x.chats))
   const ranked = summary.filter((x) => x.shifts > 0).map((x) => {
     const parts = {
       coverage: (x.coverage ?? 100) / 100 * 20,
       updates: (x.updates + x.missed ? x.updates / (x.updates + x.missed) : 1) * 20,
-      reviews: Math.min(1, perHour(x) / maxPerHour) * 15,
+      reviews: x.chats / maxReviews * 15,
       spots: (x.spots ? x.spotsOnTime / x.spots : 1) * 15,
       final: (x.shifts - x.running ? x.final / (x.shifts - x.running) : 1) * 10,   // a shift still running isn't counted
       punctual: Math.max(0, 1 - x.avgLate / 60) * 10,
@@ -127,6 +126,12 @@ export default function Supervisors() {
   const liveBySup: Record<string, any> = Object.fromEntries(data.live.map((s: any) => [s.supervisor_id, s]))
   const liveSups = summary.filter((x) => liveBySup[x.sup.id])
   const otherSups = summary.filter((x) => !liveBySup[x.sup.id] && x.shifts > 0)   // only who took a shift in the chosen period
+
+  async function countSpot(s: any) {
+    const { error } = await supabase.rpc('set_spot_counted', { p_id: s.id, p_counted: !s.counted_at })
+    if (error) return setMsg(error.message)
+    reload()
+  }
 
   async function deleteShift(s: any) {
     if (!window.confirm(`Delete ${people[s.supervisor_id]?.full_name}'s ${s.shift} shift on ${fmtDate(s.work_date)}?\n\nIts updates, chat reviews and assistant split will be deleted too, and it will no longer count in the supervisor's numbers. This can't be undone.`)) return
@@ -149,7 +154,7 @@ export default function Supervisors() {
     <Metric label="Updates (missed)" value={`${s.updates} (${s.missed})`} bad={s.missed > 0} hint="Hourly updates sent (and how many are missing so far). Only hours that already passed are counted." />
     <Metric label="Avg late check-in" value={`${s.avgLate} min`} bad={s.avgLate > 15} hint="On average, how many minutes after the shift start the supervisor checked in." />
     <Metric label="Feedback acknowledged" value={`${s.ack}%`} bad={s.ack < 60} hint="Share of the supervisor's reviews where the assistant pressed Got it to confirm reading the feedback." />
-    <Metric label="Spot checks on time" value={`${s.spotsOnTime}/${s.spots}`} bad={s.spotsOnTime < s.spots} hint="Surprise checks you sent with Send spot check that were answered before the deadline / checks sent." />
+    <Metric label="Spot checks on time" value={`${s.spotsOnTime}/${s.spots}`} bad={s.spotsOnTime < s.spots} hint="Surprise checks you sent with Send spot check that were answered before the deadline (or that you counted) / checks sent." />
     <Metric label="Batch-entry shifts" value={s.batch} bad={s.batch > 0} hint="Shifts where most reviews were entered in the last 30 minutes, which suggests they were filled in at the end and not live." />
     <Metric label="Count mismatch (assistants)" value={<>{s.inconsistent}{s.mismatchNames.length > 0 && <div className="text-[11px] font-normal text-rose-600 leading-tight mt-0.5">{s.mismatchNames.join(', ')}</div>}</>} bad={s.inconsistent > 0} hint="Assistants for whom the supervisor marked more chats as resolved than the assistant reported. Worth checking who is right." />
     {s.calibration != null && <Metric label="Calibration gap" value={s.calibration} bad={s.calibration > 1} hint="Average difference between the supervisor's accuracy rating and yours on the same chats." />}
@@ -258,9 +263,10 @@ export default function Supervisors() {
           <ul className="grid gap-3 lg:grid-cols-2">{data.spots.map((s: any) => <li key={s.id} className="min-w-0 rounded-2xl p-4 text-sm ring-1 ring-slate-200">
             <div className="flex flex-wrap items-center gap-2"><Face name={people[s.supervisor_id]?.full_name} size="h-8 w-8 text-xs" />
               <div className="min-w-0 flex-1"><div className="font-semibold text-slate-800">{people[s.supervisor_id]?.full_name}</div><div className="text-xs text-slate-500">Sent {fmtDateTime(s.sent_at)}</div></div>
-              {s.responded_at ? <Badge tone={s.responded_at <= s.due_at ? 'green' : 'amber'}>Answered {fmtTime(s.responded_at)}</Badge> : new Date(s.due_at) < new Date() ? <Badge tone="red">No answer</Badge> : <Badge>Waiting</Badge>}</div>
+              {s.responded_at ? <Badge tone={spotOk(s) ? 'green' : 'amber'}>Answered {fmtTime(s.responded_at)}{s.responded_at > s.due_at ? (s.counted_at ? ' (late, counted)' : ' (late)') : ''}</Badge> : new Date(s.due_at) < new Date() ? <Badge tone="red">No answer</Badge> : <Badge>Waiting</Badge>}</div>
             <p className="mt-3 mr-6 rounded-2xl rounded-tl-sm bg-amber-50 px-3 py-2 text-slate-700" dir="auto">{s.question}</p>
             {s.response && <p className="ml-6 mt-2 rounded-2xl rounded-tr-sm bg-violet-600 px-3 py-2 text-white" dir="auto">{s.response}</p>}
+            {s.responded_at > s.due_at && <div className="mt-2 text-right"><button className="btn-secondary !py-1 !px-2.5 rounded-full text-xs" onClick={() => countSpot(s)}>{s.counted_at ? 'Undo: don\'t count it' : 'Count it as on time'}</button></div>}
           </li>)}</ul>
         )}
       </Panel>
@@ -279,17 +285,20 @@ export default function Supervisors() {
               </div>
               <ul className="mt-4 space-y-2 text-xs">{([['coverage', 'Coverage', 20], ['updates', 'Updates', 20], ['reviews', 'Reviews', 15], ['spots', 'Spot checks', 15], ['final', 'Final reports', 10], ['punctual', 'On time', 10], ['live', 'Live reviewing', 10]] as const).map(([k, l, max]) => (
                 <li key={k} className="grid grid-cols-[6.5rem_1fr_3.25rem] items-center gap-2">
-                  <span className="text-slate-600">{l}{k === 'reviews' && <span className="block text-[11px] text-slate-500">{perHour(x).toFixed(1)} / hour</span>}</span>
+                  <span className="text-slate-600">{l}{k === 'reviews' && <span className="block text-[11px] text-slate-500">{x.chats} total</span>}</span>
                   <span className="h-2 overflow-hidden rounded-full bg-slate-200"><span className="block h-full rounded-full bg-violet-500" style={{ width: `${(x.parts[k] / max) * 100}%` }} /></span>
                   <span className="text-right text-slate-500"><b className="text-slate-800">{Math.round(x.parts[k] * 10) / 10}</b>/{max}</span>
                 </li>))}</ul>
             </li>))}</ol>
-          <p className="text-xs text-slate-500 mt-5">Score for {fmtDate(from)} – {fmtDate(to)}: coverage (chats reviewed ÷ resolved) 20 + hourly updates sent 20 + chats reviewed per hour worked compared with the best supervisor 15 (a part-shift counts only its own hours) + spot checks answered on time 15 (full marks if none were sent) + final reports 10 + checking in on time 10 (loses points up to 1 hour late) + reviewing live, not in one batch at the end 10. Feedback acknowledged and count mismatches are left out because they depend on the assistants.</p>
+          <p className="text-xs text-slate-500 mt-5">Score for {fmtDate(from)} – {fmtDate(to)}: coverage (chats reviewed ÷ resolved) 20 + hourly updates sent 20 + total chats reviewed compared with the supervisor who reviewed the most 15 + spot checks answered on time or counted by you 15 (full marks if none were sent) + final reports 10 + checking in on time 10 (loses points up to 1 hour late) + reviewing live, not in one batch at the end 10. Feedback acknowledged and count mismatches are left out because they depend on the assistants.</p>
         </>)}
       </Panel>
     </>
   )
 }
+
+// Answered before the deadline, or late but counted by the manager.
+const spotOk = (x: any) => !!x.responded_at && (x.responded_at <= x.due_at || !!x.counted_at)
 
 const CELL_TONE = { default: 'bg-slate-50 text-slate-900', good: 'bg-emerald-100 text-emerald-800', warn: 'bg-amber-100 text-amber-800', bad: 'bg-rose-100 text-rose-800' }
 
@@ -456,7 +465,7 @@ function ShiftDetails({ s, people, interval, splitMap, onClose, onDelete }: { s:
             {!data.spots.length ? <p className="text-slate-400">No spot checks sent on this day.</p> : <ul className="space-y-2">{data.spots.map((x: any) => (
               <li key={x.id} className="rounded-xl bg-amber-50/60 p-3 ring-1 ring-amber-100">
                 <div className="flex justify-between gap-2"><span className="text-slate-400">Sent {fmtTime(x.sent_at)}</span>
-                  {x.responded_at ? <Badge tone={x.responded_at <= x.due_at ? 'green' : 'amber'}>Answered {fmtTime(x.responded_at)}{x.responded_at > x.due_at ? ' (late)' : ''}</Badge> : new Date(x.due_at) < new Date() ? <Badge tone="red">No answer</Badge> : <Badge>Waiting until {fmtTime(x.due_at)}</Badge>}</div>
+                  {x.responded_at ? <Badge tone={spotOk(x) ? 'green' : 'amber'}>Answered {fmtTime(x.responded_at)}{x.responded_at > x.due_at ? (x.counted_at ? ' (late, counted)' : ' (late)') : ''}</Badge> : new Date(x.due_at) < new Date() ? <Badge tone="red">No answer</Badge> : <Badge>Waiting until {fmtTime(x.due_at)}</Badge>}</div>
                 <div className="mt-1">{x.question}</div>{x.response && <div className="mt-1 text-slate-600"><b>Answer:</b> {x.response}</div>}</li>))}</ul>}
           </div>
         </div>
