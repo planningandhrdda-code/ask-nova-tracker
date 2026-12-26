@@ -8,6 +8,14 @@ export const reviewsNeeded = (resolved: number | null | undefined) =>
 export const isCovered = (reviewed: number, resolved: number | null | undefined) =>
   resolved === 0 ? true : reviewed >= reviewsNeeded(resolved)
 
+/** Coverage % = chats reviewed ÷ chats resolved (at most 100). Null when nothing was resolved yet. */
+export const coveragePct = (reviewed: number, resolved: number) =>
+  resolved > 0 ? Math.min(100, Math.round((reviewed / resolved) * 100)) : null
+export const coverageLabel = (c: number | null) => (c == null ? '—' : `${c}%`)
+/** Coverage colour (manager's rule): 85–100% green, 75–85% yellow, under 75% red. */
+export const coverageTone = (c: number | null): 'default' | 'good' | 'warn' | 'bad' =>
+  c == null ? 'default' : c >= 85 ? 'good' : c >= 75 ? 'warn' : 'bad'
+
 /** "reviewed/resolved" label, e.g. "36/72". */
 export function reviewLabel(reviewed: number, resolved: number | null | undefined) {
   return resolved == null ? `${reviewed} reviewed` : `${reviewed}/${resolved}`

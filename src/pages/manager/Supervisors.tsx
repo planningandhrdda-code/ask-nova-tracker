@@ -7,7 +7,7 @@ import { Badge, ChatTypeChips, Empty, ErrorBox, Field, Loading, Modal, Rating, S
 import { addDays, coverLabel, coverWindow, currentShift, fmtDate, fmtDateTime, fmtTime, minutesSince, todayCairo, weekStart } from '../../lib/time'
 import { DateTile, Face, Hero, Panel, Ring, heroBtn, heroBtnGhost } from '../../lib/visual'
 import { exportExcel } from '../../lib/export'
-import { chatTypeCounts, chatTypeLabel, chatTypeOf, isCovered, reviewsNeeded, reviewLabel } from '../../lib/coverage'
+import { chatTypeCounts, chatTypeLabel, chatTypeOf, coverageLabel, coverageTone, coveragePct, isCovered, reviewLabel } from '../../lib/coverage'
 
 
 export default function Supervisors() {
@@ -57,13 +57,9 @@ export default function Supervisors() {
     const onShift = new Set([...data.sched, ...data.att].filter((x: any) => same(x) && people[x.user_id]?.role === 'assistant').map((x: any) => x.user_id)
       .filter((id: string) => !takenBy(id) || takenBy(id) === s.supervisor_id || sharedWith(takenBy(id)!)))
     // Time split (cover hours): each supervisor gets their own reviews and only the chats resolved in their hours.
-    // Otherwise coverage counts the reviews of every supervisor on the shift.
     const byTime = timeSplit(s) && data.hasSplit
-    const reviewedOf = (id: string) => (byTime ? [s] : pool).flatMap((t: any) => t.supervision_records).filter((r: any) => r.assistant_id === id).reduce((n: number, r: any) => n + r.chat_reviews.length, 0)
     const fullResolved = (id: string) => data.reps.find((x: any) => same(x) && x.assistant_id === id)?.chats_resolved ?? data.lc.find((x: any) => same(x) && x.assistant_id === id)?.chats_resolved
     const resolvedOf = (id: string) => byTime ? (data.split[`${s.id}|${id}`] ?? 0) : fullResolved(id)
-    // Covered = at least half of the assistant's resolved chats were reviewed.
-    const covered = new Set([...onShift].filter((id) => isCovered(reviewedOf(id), resolvedOf(id))))
     const resolvedTotal = [...onShift].reduce((t: number, id) => t + (resolvedOf(id) ?? 0), 0)
     const reviewedAny = new Set(s.supervision_records.map((r: any) => r.assistant_id))
     // Only the supervisor's own hours count (whole shift, or their part of a time split).
@@ -83,7 +79,7 @@ export default function Supervisors() {
     }) as string[]
     const inconsistent = mismatchIds.length
     return {
-      onShift: onShift.size, covered: [...covered].filter((id) => onShift.has(id)).length, expected, updates: s.supervisor_updates.length,
+      expected, updates: s.supervisor_updates.length,
       missed: Math.max(0, expected - s.supervisor_updates.length), chats, lateMin: Math.round((new Date(s.check_in_at).getTime() - win.start.getTime()) / 60000),
       batch: s.supervision_records.length >= 3 && lateEntries / s.supervision_records.length > 0.7,
       ack: pct(s.supervision_records.filter((r: any) => r.acknowledged_at).length, s.supervision_records.length), inconsistent, mismatchIds, resolvedTotal, hours: passedMin / 60,
@@ -100,8 +96,7 @@ export default function Supervisors() {
     return {
       sup, shifts: shifts.length, final: shifts.filter((s: any) => s.final_submitted_at).length,
       updates: st.reduce((n, x) => n + x.updates, 0), missed: st.reduce((n, x) => n + x.missed, 0),
-      coverage: pct(st.reduce((n, x) => n + x.covered, 0), st.reduce((n, x) => n + x.onShift, 0)),
-      onShiftTotal: st.reduce((n, x) => n + x.onShift, 0),
+      coverage: coveragePct(st.reduce((n, x) => n + x.chats, 0), st.reduce((n, x) => n + x.resolvedTotal, 0)),
       running: shifts.filter((s: any) => !s.final_submitted_at && data.live.some((l: any) => l.id === s.id)).length,
       chats: st.reduce((n, x) => n + x.chats, 0), hours: st.reduce((n, x) => n + x.hours, 0), resolvedTotal: st.reduce((n, x) => n + x.resolvedTotal, 0), avgLate: avg(st.map((x) => Math.max(0, x.lateMin))),
       ack: avg(st.map((x) => x.ack)), batch: st.filter((x) => x.batch).length, inconsistent: st.reduce((n, x) => n + x.inconsistent, 0),
@@ -117,7 +112,7 @@ export default function Supervisors() {
   const maxPerHour = Math.max(0.01, ...summary.filter((x) => x.shifts).map(perHour))
   const ranked = summary.filter((x) => x.shifts > 0).map((x) => {
     const parts = {
-      coverage: (x.onShiftTotal ? x.coverage / 100 : 1) * 20,
+      coverage: (x.coverage ?? 100) / 100 * 20,
       updates: (x.updates + x.missed ? x.updates / (x.updates + x.missed) : 1) * 20,
       reviews: Math.min(1, perHour(x) / maxPerHour) * 15,
       spots: (x.spots ? x.spotsOnTime / x.spots : 1) * 15,
@@ -141,8 +136,8 @@ export default function Supervisors() {
 
   const metrics = (s: any) => <>
     <div className="col-span-full flex flex-wrap items-center gap-4 rounded-2xl bg-slate-50 p-3">
-      <div className="flex cursor-help items-center gap-3" title="Of the supervisor's assistants, how many had at least 50% of their resolved chats reviewed.">
-        <Ring value={s.coverage} size={72} bad={s.coverage < 80} /><div className="text-xs font-semibold text-slate-600">Coverage <span className="font-normal text-slate-400">ⓘ</span></div></div>
+      <div className="flex cursor-help items-center gap-3" title="Chats the supervisor reviewed ÷ chats their assistants resolved. Example: 125 of 176 = 71%. Green 85–100%, yellow 75–85%, red under 75%.">
+        <Ring value={s.coverage ?? 0} label={coverageLabel(s.coverage)} size={72} tone={coverageTone(s.coverage)} /><div className="text-xs font-semibold text-slate-600">Coverage <span className="font-normal text-slate-400">ⓘ</span></div></div>
       <div className="min-w-[9rem] flex-1 cursor-help" title="Chats (Student IDs) the supervisor reviewed / all the chats their assistants resolved. Example: 125/176 = 125 reviewed out of 176 resolved.">
         <div className="text-xs font-semibold text-slate-600">Chats reviewed / resolved <span className="font-normal text-slate-400">ⓘ</span></div>
         <div className="text-2xl font-bold text-slate-900">{s.chats}<span className="text-base font-semibold text-slate-500">/{s.resolvedTotal}</span></div>
@@ -165,7 +160,7 @@ export default function Supervisors() {
         eyebrow={<><span className="flex h-8 w-8 items-center justify-center rounded-full bg-white/20"><ShieldCheck size={17} /></span> {liveSups.length ? <><b className="text-white">{liveSups.length}</b> on shift now</> : 'Nobody on shift now'}</>}
         side={<>
           <button className={heroBtn} title="Refresh" onClick={() => reload()}><RefreshCw size={16} /> Refresh</button>
-          <button className={heroBtnGhost} onClick={() => exportExcel(`supervision-${from}-to-${to}`, [{ name: 'Supervisors', rows: summary.map((s) => ({ Supervisor: s.sup.full_name, Shifts: s.shifts, 'Final reports': s.final, Updates: s.updates, 'Missed updates': s.missed, 'Coverage %': s.coverage, 'Chats reviewed': s.chats, 'Chats resolved': s.resolvedTotal, 'Avg late check-in (min)': s.avgLate, 'Feedback acknowledged %': s.ack, 'Batch-entry shifts': s.batch, 'Count mismatch (assistants)': s.inconsistent, 'Spot checks': s.spots, 'Answered on time': s.spotsOnTime })) }])}><Download size={16} /> Export Excel</button>
+          <button className={heroBtnGhost} onClick={() => exportExcel(`supervision-${from}-to-${to}`, [{ name: 'Supervisors', rows: summary.map((s) => ({ Supervisor: s.sup.full_name, Shifts: s.shifts, 'Final reports': s.final, Updates: s.updates, 'Missed updates': s.missed, 'Coverage %': s.coverage ?? '', 'Chats reviewed': s.chats, 'Chats resolved': s.resolvedTotal, 'Avg late check-in (min)': s.avgLate, 'Feedback acknowledged %': s.ack, 'Batch-entry shifts': s.batch, 'Count mismatch (assistants)': s.inconsistent, 'Spot checks': s.spots, 'Answered on time': s.spotsOnTime })) }])}><Download size={16} /> Export Excel</button>
         </>}>
         <div className="flex flex-wrap items-center gap-2"><CalendarDays size={18} className="text-white/80" />
           <select className="input !w-auto text-slate-800 font-medium" value={from === to && period.days.includes(from) ? from : from === period.days[0] && to === period.days[period.days.length - 1] ? 'all' : ''}
@@ -230,7 +225,8 @@ export default function Supervisors() {
           <ul className="grid gap-3 lg:grid-cols-2">{(allShifts ? data.ss : data.ss.slice(0, 10)).map((s: any) => {
             const x = shiftStats(s)
             const running = liveBySup[s.supervisor_id]?.id === s.id
-            const cell = (k: string, v: any) => <div className="rounded-xl bg-slate-50 px-1 py-1.5 text-center"><div className="text-sm font-bold text-slate-900">{v}</div><div className="text-[11px] text-slate-500">{k}</div></div>
+            const cov = coveragePct(x.chats, x.resolvedTotal)
+            const cell = (k: string, v: any, tone: keyof typeof CELL_TONE = 'default') => <div className={`rounded-xl px-1 py-1.5 text-center ${CELL_TONE[tone]}`}><div className="text-sm font-bold">{v}</div><div className="text-[11px] text-slate-500">{k}</div></div>
             return <li key={s.id} className={`flex min-w-0 flex-col rounded-2xl p-4 ring-1 transition hover:shadow-md ${running ? 'bg-emerald-50/40 ring-emerald-200' : 'bg-white ring-slate-200'}`}>
               <div className="flex items-start gap-3">
                 <DateTile ts={`${s.work_date}T12:00:00Z`} tone={s.shift === 'night' ? 'bg-indigo-700' : 'bg-orange-600'} />
@@ -242,7 +238,7 @@ export default function Supervisors() {
                 {s.final_submitted_at ? <button className="inline-flex shrink-0 items-center gap-1 rounded-full bg-emerald-100 px-2.5 py-1 text-xs font-semibold text-emerald-800 hover:bg-emerald-200" title="Final report" onClick={() => setDetail(s)}><FileText className="h-3 w-3" />{fmtTime(s.final_submitted_at)} · View</button>
                   : running ? <Badge tone="blue">Live</Badge> : <Badge tone="red">Final report missing</Badge>}
               </div>
-              <div className="mt-3 grid grid-cols-4 gap-2">{cell('Updates', `${x.updates}/${x.expected}`)}{cell('Coverage', `${x.covered}/${x.onShift}`)}{cell('Reviewed', `${x.chats}/${x.resolvedTotal}`)}{cell('Ack.', `${x.ack}%`)}</div>
+              <div className="mt-3 grid grid-cols-4 gap-2">{cell('Updates', `${x.updates}/${x.expected}`)}{cell('Coverage', coverageLabel(cov), coverageTone(cov))}{cell('Reviewed', `${x.chats}/${x.resolvedTotal}`)}{cell('Ack.', `${x.ack}%`)}</div>
               {(x.batch || x.inconsistent > 0 || x.missed > 0) && <div className="mt-3 flex flex-wrap items-center gap-1.5"><AlertTriangle size={14} className="text-amber-600" />{x.batch && <Badge tone="red">Batch entry</Badge>}{x.inconsistent > 0 && <Badge tone="red">Mismatch: {x.mismatchIds.map((id) => people[id]?.full_name?.split(' ')[0]).join(', ')}</Badge>}{x.missed > 0 && <Badge tone="amber">{x.missed} missed</Badge>}</div>}
               <div className="mt-auto flex items-center justify-between pt-3">
                 <button className="btn rounded-full bg-violet-50 !py-1 text-xs text-brand-700 hover:bg-violet-100" onClick={() => setDetail(s)}>Details</button>
@@ -287,12 +283,14 @@ export default function Supervisors() {
                   <span className="text-right text-slate-500"><b className="text-slate-800">{Math.round(x.parts[k] * 10) / 10}</b>/{max}</span>
                 </li>))}</ul>
             </li>))}</ol>
-          <p className="text-xs text-slate-500 mt-5">Score for {fmtDate(from)} – {fmtDate(to)}: coverage 20 + hourly updates sent 20 + chats reviewed per hour worked compared with the best supervisor 15 (a part-shift counts only its own hours) + spot checks answered on time 15 (full marks if none were sent) + final reports 10 + checking in on time 10 (loses points up to 1 hour late) + reviewing live, not in one batch at the end 10. Feedback acknowledged and count mismatches are left out because they depend on the assistants.</p>
+          <p className="text-xs text-slate-500 mt-5">Score for {fmtDate(from)} – {fmtDate(to)}: coverage (chats reviewed ÷ resolved) 20 + hourly updates sent 20 + chats reviewed per hour worked compared with the best supervisor 15 (a part-shift counts only its own hours) + spot checks answered on time 15 (full marks if none were sent) + final reports 10 + checking in on time 10 (loses points up to 1 hour late) + reviewing live, not in one batch at the end 10. Feedback acknowledged and count mismatches are left out because they depend on the assistants.</p>
         </>)}
       </Panel>
     </>
   )
 }
+
+const CELL_TONE = { default: 'bg-slate-50 text-slate-900', good: 'bg-emerald-100 text-emerald-800', warn: 'bg-amber-100 text-amber-800', bad: 'bg-rose-100 text-rose-800' }
 
 const Metric = ({ label, value, bad, hint }: { label: string; value: any; bad?: boolean; hint?: string }) => (
   <div title={hint} className={`min-w-0 rounded-xl px-3 py-2 ring-1 ${bad ? 'bg-rose-50 ring-rose-200' : 'bg-white ring-slate-200'} ${hint ? 'cursor-help' : ''}`}>
@@ -369,12 +367,14 @@ function ShiftDetails({ s, people, interval, splitMap, onClose, onDelete }: { s:
   const shared = (sup?: string) => split(sh) && split(data?.team.find((t: any) => t.supervisor_id === sup))
   const mine = onShift.filter((id) => !taken(id) || taken(id) === sh.supervisor_id || shared(taken(id)))
   const recsFor = (id: string) => sh.supervision_records.filter((r: any) => r.assistant_id === id)
-  // Coverage counts the reviews of every supervisor on this shift.
+  // The per-assistant badge counts the reviews of every supervisor on this shift.
   const reviewedOf = (id: string) => (data?.team ?? [sh]).flatMap((t: any) => t.supervision_records).filter((r: any) => r.assistant_id === id).reduce((t: number, r: any) => t + r.chat_reviews.length, 0)
   const resolvedOf = (id: string) => (data?.reps.find((x: any) => x.assistant_id === id) ?? data?.live.find((x: any) => x.assistant_id === id))?.chats_resolved
-  const coveredIds = mine.filter((id) => isCovered(reviewedOf(id), resolvedOf(id)))
   const reviews = sh.supervision_records.flatMap((r: any) => r.chat_reviews.map((c: any) => ({ ...c, assistant: r.assistant_id, ack: r.acknowledged_at })))
     .sort((a: any, b: any) => b.created_at.localeCompare(a.created_at))
+  const byTime = split(sh) && !!splitMap
+  const resolvedTotal = mine.reduce((t: number, id) => t + ((byTime ? splitMap![`${sh.id}|${id}`] : resolvedOf(id)) ?? 0), 0)
+  const coverage = coveragePct(reviews.length, resolvedTotal)
   const updates = [...sh.supervisor_updates].sort((a: any, b: any) => b.created_at.localeCompare(a.created_at))
   const live = !sh.final_submitted_at
   const lastUpd = updates[0]?.created_at ?? sh.check_in_at
@@ -384,10 +384,8 @@ function ShiftDetails({ s, people, interval, splitMap, onClose, onDelete }: { s:
         <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
           <Stat2 label="Checked in" value={fmtTime(sh.check_in_at)} />
           <Stat2 label="Updates" value={updates.length} hint={live ? `last ${minutesSince(lastUpd)} min ago` : undefined} bad={live && minutesSince(lastUpd) > interval + 15} />
-          {split(sh) && splitMap
-            ? <Stat2 label={`Reviewed / resolved in ${coverLabel(sh)}`} value={`${reviews.length}/${mine.reduce((t, id) => t + (splitMap[`${sh.id}|${id}`] ?? 0), 0)}`} />
-            : <Stat2 label="Chats reviewed / resolved" value={`${reviews.length}/${mine.reduce((t, id) => t + (resolvedOf(id) ?? 0), 0)}`} />}
-          <Stat2 label="Coverage (50% of chats)" value={`${coveredIds.length}/${mine.length}`} bad={coveredIds.length < mine.length} />
+          <Stat2 label={byTime ? `Reviewed / resolved in ${coverLabel(sh)}` : 'Chats reviewed / resolved'} value={`${reviews.length}/${resolvedTotal}`} />
+          <Stat2 label="Coverage" value={coverageLabel(coverage)} hint="reviewed ÷ resolved" tone={coverageTone(coverage)} />
           <Stat2 label="Final report" value={sh.final_submitted_at ? fmtTime(sh.final_submitted_at) : 'Not yet'} />
         </div>
         {reviews.length > 0 && <p className="text-xs text-slate-500 -mt-3">{chatTypeCounts(reviews).text}</p>}
@@ -477,8 +475,14 @@ function ShiftDetails({ s, people, interval, splitMap, onClose, onDelete }: { s:
   )
 }
 
-const Stat2 = ({ label, value, hint, bad }: { label: string; value: any; hint?: string; bad?: boolean }) => (
-  <div className={`rounded-2xl bg-gradient-to-br to-white p-3 ring-1 ${bad ? 'from-rose-50 ring-rose-200' : 'from-violet-50 ring-violet-200'}`}><div className="text-xs text-slate-600">{label}</div><div className={`text-xl font-bold ${bad ? 'text-rose-700' : 'text-slate-900'}`}>{value}</div>{hint && <div className="text-[11px] text-slate-500">{hint}</div>}</div>
+const STAT2_TONE = {
+  default: 'bg-gradient-to-br from-violet-50 to-white text-slate-900 ring-violet-200',
+  good: 'bg-emerald-50 text-emerald-700 ring-emerald-300',
+  warn: 'bg-amber-50 text-amber-700 ring-amber-300',
+  bad: 'bg-gradient-to-br from-rose-50 to-white text-rose-700 ring-rose-200',
+}
+const Stat2 = ({ label, value, hint, bad, tone = bad ? 'bad' : 'default' }: { label: string; value: any; hint?: string; bad?: boolean; tone?: keyof typeof STAT2_TONE }) => (
+  <div className={`rounded-2xl p-3 ring-1 ${STAT2_TONE[tone]}`}><div className="text-xs text-slate-600">{label}</div><div className="text-xl font-bold">{value}</div>{hint && <div className="text-xs text-slate-500">{hint}</div>}</div>
 )
 
 // Work month: from the 13th of a month to the 12th of the next one.

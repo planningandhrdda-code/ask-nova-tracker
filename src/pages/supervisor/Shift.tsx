@@ -3,7 +3,7 @@ import { realRecs } from '../../lib/coverage'
 import { AlertTriangle, CheckCircle2, ChevronDown, ChevronRight, Clock, LogIn, Plus, RefreshCw, Trash2, Users } from 'lucide-react'
 import MyWeek from '../../components/MyWeek'
 import { supabase } from '../../lib/supabase'
-import { CHAT_TYPE_LABEL, type ChatType, chatTypeCounts, chatTypeLabel, isCovered, reviewsNeeded, reviewLabel } from '../../lib/coverage'
+import { CHAT_TYPE_LABEL, type ChatType, chatTypeCounts, chatTypeLabel, coverageLabel, coverageTone, coveragePct, isCovered, reviewLabel } from '../../lib/coverage'
 import { useAuth } from '../../lib/auth'
 import { byId, useLoad, useTeam } from '../../lib/hooks'
 import { Badge, Card, ChatTypeChips, Empty, ErrorBox, Field, Loading, Modal, PageHeader, Rating, Stat, Success, shiftBadge } from '../../lib/ui'
@@ -96,7 +96,7 @@ export default function SupervisorShift() {
   const sinceLast = minutesSince(lastUpdate)
   const overdue = !done && sinceLast > interval + (data.settings?.update_grace_minutes ?? 15)
   // Supervised = at least 50% of the assistant's resolved chats reviewed.
-  // Coverage counts the reviews of every supervisor on this shift (so a time split shares the work).
+  // It counts the reviews of every supervisor on this shift (so a time split shares the work).
   const reviewedOf = (id: string) => data.teamRecs.filter((r: any) => r.assistant_id === id).reduce((t: number, r: any) => t + r.chat_reviews.length, 0)
   const resolvedOf = (id: string) => (data.reps.find((x: any) => x.assistant_id === id) ?? data.live.find((x: any) => x.assistant_id === id))?.chats_resolved
   // Only assistants (supervisors also have schedule entries now).
@@ -109,6 +109,10 @@ export default function SupervisorShift() {
   const inheritedFrom = (id: string) => data.finished.includes(data.takenFirst[id]) ? data.takenFirst[id] : null
   // On a normal (not time-split) shift, my numbers count only my own assistants, not the ones handed over at the end.
   const own = data.split ? mine : mine.filter((id) => !inheritedFrom(id))
+  const resolvedTotal: number = data.split
+    ? mine.reduce((t: number, id: string) => t + (data.split!.find((x: any) => x.assistant_id === id)?.resolved ?? 0), 0)
+    : own.reduce((t: number, id: string) => t + (resolvedOf(id) ?? 0), 0)
+  const coverage = coveragePct(chatsReviewed, resolvedTotal)
   const notSupervised = mine.filter((id) => !supervised.has(id))
 
   return (
@@ -120,10 +124,10 @@ export default function SupervisorShift() {
       <div className="grid grid-cols-2 lg:grid-cols-5 gap-3 mb-6">
         <Stat label="Checked in" value={fmtTime(ss.check_in_at)} hint={shiftBadge(shift)} />
         <Stat label="Updates sent" value={data.updates.length} hint={`Last ${sinceLast} min ago`} tone={overdue ? 'bad' : 'default'} />
-        <Stat label="Assistants covered (50%)" hint="At least half of their resolved chats reviewed" value={`${own.filter((id) => supervised.has(id)).length}/${own.length}`} tone={own.some((id) => !supervised.has(id)) ? 'warn' : 'good'} />
+        <Stat label="Coverage" hint="Chats reviewed ÷ resolved. Green from 85%, yellow from 75%" value={coverageLabel(coverage)} tone={coverageTone(coverage)} />
         {data.split
-          ? <Stat label="Chats reviewed / resolved" value={`${chatsReviewed}/${mine.reduce((t: number, id: string) => t + (data.split!.find((x: any) => x.assistant_id === id)?.resolved ?? 0), 0)}`} hint={`reviewed by you / resolved in your hours (${coverLabel(ss)})`} />
-          : <Stat label="Chats reviewed / resolved" value={`${chatsReviewed}/${own.reduce((t: number, id: string) => t + (resolvedOf(id) ?? 0), 0)}`} hint={<>reviewed by you / resolved by your assistants{own.length < mine.length ? ' (handed-over assistants not counted)' : ''}<br />{chatTypeCounts(data.records.flatMap((r: any) => r.chat_reviews)).text}</>} />}
+          ? <Stat label="Chats reviewed / resolved" value={`${chatsReviewed}/${resolvedTotal}`} hint={`reviewed by you / resolved in your hours (${coverLabel(ss)})`} />
+          : <Stat label="Chats reviewed / resolved" value={`${chatsReviewed}/${resolvedTotal}`} hint={<>reviewed by you / resolved by your assistants{own.length < mine.length ? ' (handed-over assistants not counted)' : ''}<br />{chatTypeCounts(data.records.flatMap((r: any) => r.chat_reviews)).text}</>} />}
         <Stat label="Final report" value={done ? 'Submitted' : 'Pending'} tone={done ? 'good' : 'warn'} />
       </div>
       {overdue && <div className="rounded-lg bg-rose-50 text-rose-700 px-4 py-3 mb-6 flex items-center gap-2"><AlertTriangle size={18} /> Your periodic update is overdue. Send one now.</div>}
