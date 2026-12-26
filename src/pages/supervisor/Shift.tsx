@@ -3,7 +3,7 @@ import { realRecs } from '../../lib/coverage'
 import { AlertTriangle, CheckCircle2, ChevronDown, ChevronRight, Clock, LogIn, Plus, RefreshCw, Trash2, Users } from 'lucide-react'
 import MyWeek from '../../components/MyWeek'
 import { supabase } from '../../lib/supabase'
-import { CHAT_TYPE_LABEL, type ChatType, chatTypeCounts, chatTypeLabel, isCovered, reviewsNeeded, reviewLabel } from '../../lib/coverage'
+import { CHAT_TYPE_LABEL, type ChatType, chatTypeCounts, chatTypeLabel, coverageLabel, coverageTone, coveragePct, isCovered, reviewLabel, reviewTone } from '../../lib/coverage'
 import { useAuth } from '../../lib/auth'
 import { byId, useLoad, useTeam } from '../../lib/hooks'
 import { Badge, Card, ChatTypeChips, Empty, ErrorBox, Field, Loading, Modal, PageHeader, Rating, Stat, Success, shiftBadge } from '../../lib/ui'
@@ -26,8 +26,10 @@ export default function SupervisorShift() {
   const [, tick] = useState(0)
   useEffect(() => { const t = setInterval(() => tick((x) => x + 1), 30000); return () => clearInterval(t) }, [])
 
-  const { data, loading, reload } = useLoad(async () => {
-    const { data: ss } = await supabase.from('supervisor_shifts').select('*').eq('supervisor_id', me.id).eq('work_date', workDate).eq('shift', shift).maybeSingle()
+  const { data, loading, reload } = useLoad(async (quiet) => {
+    const check = (...rs: { error: any }[]) => { if (quiet && rs.some((x) => x.error)) throw new Error('refresh failed') }
+    const mineQ = await supabase.from('supervisor_shifts').select('*').eq('supervisor_id', me.id).eq('work_date', workDate).eq('shift', shift).maybeSingle()
+    check(mineQ); const ss = mineQ.data
     const [sched, att, reps, settings, asg, sups, lc] = await Promise.all([
       supabase.from('schedule_entries').select('user_id').eq('work_date', workDate).eq('shift', shift),
       supabase.from('attendance').select('*').eq('work_date', workDate).eq('shift', shift),
@@ -37,17 +39,19 @@ export default function SupervisorShift() {
       supabase.from('supervisor_shifts').select('id, supervisor_id, final_submitted_at, cover_from, cover_to').eq('work_date', workDate).eq('shift', shift),
       supabase.from('live_counts').select('assistant_id, chats_resolved').eq('work_date', workDate).eq('shift', shift),
     ])
+    check(sched, att, reps, settings, asg, sups, lc)
     let updates: any[] = [], records: any[] = [], spots: any[] = [], teamRecs: any[] = [], split: any[] | null = null
     const shiftIds = (sups.data ?? []).map((x: any) => x.id)
-    if (shiftIds.length) teamRecs = (await supabase.from('supervision_records').select('assistant_id, supervisor_shift_id, chat_reviews(id)').in('supervisor_shift_id', shiftIds)).data ?? []
+    if (shiftIds.length) { const tr = await supabase.from('supervision_records').select('assistant_id, supervisor_shift_id, chat_reviews(id)').in('supervisor_shift_id', shiftIds); check(tr); teamRecs = tr.data ?? [] }
     teamRecs = realRecs(teamRecs)
-    if (ss?.cover_from && ss?.cover_to) { const sr = await supabase.rpc('split_resolved', { p_from: workDate, p_to: workDate }); if (!sr.error) split = (sr.data ?? []).filter((x: any) => x.supervisor_shift_id === ss.id) }
+    if (ss?.cover_from && ss?.cover_to) { const sr = await supabase.rpc('split_resolved', { p_from: workDate, p_to: workDate }); check(sr); if (!sr.error) split = (sr.data ?? []).filter((x: any) => x.supervisor_shift_id === ss.id) }
     if (ss) {
       const [u, r, s] = await Promise.all([
         supabase.from('supervisor_updates').select('*').eq('supervisor_shift_id', ss.id).order('created_at', { ascending: false }),
         supabase.from('supervision_records').select('*, chat_reviews(*)').eq('supervisor_shift_id', ss.id).order('created_at', { ascending: false }),
         supabase.from('spot_checks').select('*').eq('supervisor_id', me.id).is('responded_at', null),
       ])
+      check(u, r, s)
       updates = u.data ?? []; records = realRecs(r.data); spots = s.data ?? []
     }
     const onShift = Array.from(new Set([...(sched.data ?? []).map((x: any) => x.user_id), ...(att.data ?? []).map((x: any) => x.user_id)]))
@@ -59,7 +63,7 @@ export default function SupervisorShift() {
     // Who took each assistant before any hand-over (to tell inherited assistants apart).
     const takenFirst: Record<string, string> = Object.fromEntries((asg.data ?? []).map((x: any) => [x.assistant_id, x.supervisor_id]))
     return { ss, onShift, assigned, takenFirst, finished: [...finished], otherSups, others, teamRecs, split, att: att.data ?? [], reps: reps.data ?? [], live: lc.data ?? [], updates, records, spots, settings: settings.data }
-  }, [workDate, shift])
+  }, [workDate, shift], true)
 
   async function run(fn: () => PromiseLike<{ error: any }>, msg: string) {
     setErr(null); setOk(null)
@@ -95,8 +99,8 @@ export default function SupervisorShift() {
   const lastUpdate = data.updates[0]?.created_at ?? ss.check_in_at
   const sinceLast = minutesSince(lastUpdate)
   const overdue = !done && sinceLast > interval + (data.settings?.update_grace_minutes ?? 15)
-  // Supervised = at least 50% of the assistant's resolved chats reviewed.
-  // Coverage counts the reviews of every supervisor on this shift (so a time split shares the work).
+  // Supervised = at least 75% of the assistant's resolved chats reviewed.
+  // It counts the reviews of every supervisor on this shift (so a time split shares the work).
   const reviewedOf = (id: string) => data.teamRecs.filter((r: any) => r.assistant_id === id).reduce((t: number, r: any) => t + r.chat_reviews.length, 0)
   const resolvedOf = (id: string) => (data.reps.find((x: any) => x.assistant_id === id) ?? data.live.find((x: any) => x.assistant_id === id))?.chats_resolved
   // Only assistants (supervisors also have schedule entries now).
@@ -109,6 +113,10 @@ export default function SupervisorShift() {
   const inheritedFrom = (id: string) => data.finished.includes(data.takenFirst[id]) ? data.takenFirst[id] : null
   // On a normal (not time-split) shift, my numbers count only my own assistants, not the ones handed over at the end.
   const own = data.split ? mine : mine.filter((id) => !inheritedFrom(id))
+  const resolvedTotal: number = data.split
+    ? mine.reduce((t: number, id: string) => t + (data.split!.find((x: any) => x.assistant_id === id)?.resolved ?? 0), 0)
+    : own.reduce((t: number, id: string) => t + (resolvedOf(id) ?? 0), 0)
+  const coverage = coveragePct(chatsReviewed, resolvedTotal)
   const notSupervised = mine.filter((id) => !supervised.has(id))
 
   return (
@@ -120,10 +128,10 @@ export default function SupervisorShift() {
       <div className="grid grid-cols-2 lg:grid-cols-5 gap-3 mb-6">
         <Stat label="Checked in" value={fmtTime(ss.check_in_at)} hint={shiftBadge(shift)} />
         <Stat label="Updates sent" value={data.updates.length} hint={`Last ${sinceLast} min ago`} tone={overdue ? 'bad' : 'default'} />
-        <Stat label="Assistants covered (50%)" hint="At least half of their resolved chats reviewed" value={`${own.filter((id) => supervised.has(id)).length}/${own.length}`} tone={own.some((id) => !supervised.has(id)) ? 'warn' : 'good'} />
+        <Stat label="Coverage" hint="Chats reviewed ÷ resolved. Green from 85%, yellow from 75%" value={coverageLabel(coverage)} tone={coverageTone(coverage)} />
         {data.split
-          ? <Stat label="Chats reviewed / resolved" value={`${chatsReviewed}/${mine.reduce((t: number, id: string) => t + (data.split!.find((x: any) => x.assistant_id === id)?.resolved ?? 0), 0)}`} hint={`reviewed by you / resolved in your hours (${coverLabel(ss)})`} />
-          : <Stat label="Chats reviewed / resolved" value={`${chatsReviewed}/${own.reduce((t: number, id: string) => t + (resolvedOf(id) ?? 0), 0)}`} hint={<>reviewed by you / resolved by your assistants{own.length < mine.length ? ' (handed-over assistants not counted)' : ''}<br />{chatTypeCounts(data.records.flatMap((r: any) => r.chat_reviews)).text}</>} />}
+          ? <Stat label="Chats reviewed / resolved" value={`${chatsReviewed}/${resolvedTotal}`} hint={`reviewed by you / resolved in your hours (${coverLabel(ss)})`} />
+          : <Stat label="Chats reviewed / resolved" value={`${chatsReviewed}/${resolvedTotal}`} hint={<>reviewed by you / resolved by your assistants{own.length < mine.length ? ' (handed-over assistants not counted)' : ''}<br />{chatTypeCounts(data.records.flatMap((r: any) => r.chat_reviews)).text}</>} />}
         <Stat label="Final report" value={done ? 'Submitted' : 'Pending'} tone={done ? 'good' : 'warn'} />
       </div>
       {overdue && <div className="rounded-lg bg-rose-50 text-rose-700 px-4 py-3 mb-6 flex items-center gap-2"><AlertTriangle size={18} /> Your periodic update is overdue. Send one now.</div>}
@@ -142,7 +150,7 @@ export default function SupervisorShift() {
         {!done && <UpdateForm onShift={mine} att={data.att} people={people} shiftId={ss.id} onDone={() => { setOk('Update sent.'); reload() }} interval={interval} sinceLast={sinceLast} />}
 
         <Card title="Coverage (my assistants)" actions={!done && <button className="btn-primary !py-1" onClick={() => setReviewFor('')}><Plus size={14} /> Add review</button>}>
-          <p className="text-xs text-slate-500 -mt-1 mb-4">Review at least <b>half</b> of each assistant's resolved chats. Green = done. Reviews by the other supervisor on this shift count too. <b>Got it</b> = how many of your feedback reviews the assistant confirmed reading. Tap a name to see your feedback.</p>
+          <p className="text-xs text-slate-500 -mt-1 mb-4">Review at least <b>75%</b> of each assistant's resolved chats. <b>Green</b> = 85–100%, <b>yellow</b> = 75–85%, <b>red</b> = under 75%. Reviews by the other supervisor on this shift count too. <b>Got it</b> = how many of your feedback reviews the assistant confirmed reading. Tap a name to see your feedback.</p>
           {!mine.length ? <Empty>{onShift.length ? 'All assistants on this shift were taken by other supervisors.' : 'No assistants scheduled or checked in for this shift yet.'}</Empty> : (
             <div className="overflow-x-auto -mx-5 -my-5"><table className="tbl"><thead><tr><th>Assistant</th><th>Reviewed / resolved</th><th title="Your feedback the assistant confirmed with Got it">Got it</th><th>Check-in</th><th>Report</th><th /></tr></thead>
               <tbody>{mine.map((id) => {
@@ -154,7 +162,7 @@ export default function SupervisorShift() {
                 return <Fragment key={id}><tr className="cursor-pointer" onClick={() => setOpenA(isOpen ? null : id)}>
                   <td className="font-medium"><span className="inline-flex items-center gap-1">{isOpen ? <ChevronDown size={14} className="text-slate-400" /> : <ChevronRight size={14} className="text-slate-400" />}{people[id]?.full_name}</span>{inheritedFrom(id) ? <span className="ml-1 text-[10px] text-slate-400">(from {people[inheritedFrom(id)!]?.full_name?.split(' ')[0]})</span> : !data.assigned[id] && <span className="ml-1 text-[10px] text-slate-400">(not taken)</span>}</td>
                   <td>{(() => { const n = reviewedOf(id); void recs
-                    return <Badge tone={isCovered(n, resolvedOf(id)) ? 'green' : n ? 'amber' : 'red'}>{reviewLabel(n, resolvedOf(id))}</Badge> })()}</td>
+                    return <Badge tone={reviewTone(n, resolvedOf(id))}>{reviewLabel(n, resolvedOf(id))}</Badge> })()}</td>
                   <td>{recs.length ? <Badge tone={got === recs.length ? 'green' : got ? 'amber' : 'red'}>{got}/{recs.length}</Badge> : <span className="text-slate-400">—</span>}</td>
                   <td>{a ? fmtTime(a.check_in_at) : <Badge tone="red">No</Badge>}</td>
                   <td>{rep ? `${rep.chats_resolved} resolved` : resolvedOf(id) != null ? `${resolvedOf(id)} so far` : '—'}</td>
