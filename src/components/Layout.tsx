@@ -23,7 +23,7 @@ const NAV: Record<string, Item[]> = {
     { to: '/my-reports', label: 'My Reports', icon: ClipboardList },
     { to: '/feedback', label: 'Feedback & Evaluations', icon: Star },
     { to: '/incidents', label: 'Report a Problem', icon: AlertTriangle },
-    { to: '/attachments', label: "Student's attachments", icon: Paperclip },
+    { to: '/attachments', label: 'Attachments', icon: Paperclip },
     { to: '/help', label: 'Manager Help', icon: LifeBuoy },
     { to: '/account', label: 'My Account', icon: UserCog },
   ],
@@ -38,7 +38,7 @@ const NAV: Record<string, Item[]> = {
     { to: '/incidents', label: 'Incidents', icon: AlertTriangle },
     { to: '/analytics', label: 'Productivity', icon: BarChart3 },
     { to: '/help', label: 'Manager Help', icon: LifeBuoy },
-    { to: '/attachments', label: "Student's attachments", icon: Paperclip },
+    { to: '/attachments', label: 'Attachments', icon: Paperclip },
     { to: '/account', label: 'My Account', icon: UserCog },
   ],
   trainee: [
@@ -55,7 +55,7 @@ const NAV: Record<string, Item[]> = {
       { to: '/incidents', label: 'Incidents' }, { to: '/requests', label: 'Schedule & Corrections' }, { to: '/help-requests', label: 'Assistants Requests' }] },
     { to: '/lessons', label: 'Lessons & Discussions', icon: BookOpen },
     { to: '/training', label: 'Training', icon: GraduationCap },
-    { to: '/attachments', label: "Student's attachments", icon: Paperclip },
+    { to: '/attachments', label: 'Attachments', icon: Paperclip },
     { to: '/monthly-report', label: 'Team Evaluation', icon: Star, group: [
       { to: '/monthly-report', label: 'Monthly Report' }, { to: '/evaluations', label: 'Monthly Evaluations' }, { to: '/ednuva', label: 'Ednuva Compare' }] },
     { to: '/team', label: 'Team', icon: Users },
