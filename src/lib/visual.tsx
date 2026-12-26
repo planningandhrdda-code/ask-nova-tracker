@@ -3,14 +3,14 @@ import type { ReactNode } from 'react'
 export const initials = (n?: string) => (n ?? '?').split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join('').toUpperCase()
 
 /** Progress ring with a label in the middle. */
-export function Ring({ value, size = 56, light, label }: { value: number; size?: number; light?: boolean; label?: string }) {
+export function Ring({ value, size = 56, light, label, bad }: { value: number; size?: number; light?: boolean; label?: string; bad?: boolean }) {
   const r = (size - 8) / 2; const c = 2 * Math.PI * r
   return (
     <div className="relative shrink-0" style={{ width: size, height: size }}>
       <svg width={size} height={size} className="-rotate-90">
         <circle cx={size / 2} cy={size / 2} r={r} fill="none" strokeWidth={6} className={light ? 'stroke-white/25' : 'stroke-slate-100'} />
         <circle cx={size / 2} cy={size / 2} r={r} fill="none" strokeWidth={6} strokeLinecap="round" strokeDasharray={c} strokeDashoffset={c * (1 - value / 100)}
-          className={`transition-all duration-700 ${light ? 'stroke-white' : value >= 100 ? 'stroke-emerald-500' : 'stroke-brand-500'}`} />
+          className={`transition-all duration-700 ${light ? 'stroke-white' : bad ? 'stroke-rose-500' : value >= 100 ? 'stroke-emerald-500' : 'stroke-brand-500'}`} />
       </svg>
       <div className={`absolute inset-0 flex items-center justify-center font-bold ${size < 52 ? 'text-[11px]' : 'text-sm'} ${light ? 'text-white' : 'text-slate-700'}`}>{label ?? `${value}%`}</div>
     </div>

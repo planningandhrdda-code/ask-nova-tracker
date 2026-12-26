@@ -2,7 +2,7 @@ import { chatTypeLabel } from '../../lib/coverage'
 import { cleanShift } from '../../lib/coverage'
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
-import { AlertTriangle, BellRing, CheckCircle2, ChevronRight,  FileWarning, MessageCircleHeart, MessagesSquare, Moon, RefreshCw, ShieldCheck, Sun, SunMoon, UserX, Users, Zap } from 'lucide-react'
+import { AlertTriangle, BellRing, CheckCircle2, ChevronRight,  FileWarning, MessagesSquare, Moon, RefreshCw, ShieldCheck, Sun, SunMoon, UserX, Users, Zap } from 'lucide-react'
 import { usePending } from '../../lib/pending'
 import { supabase } from '../../lib/supabase'
 import { byId, useLoad, useTeam } from '../../lib/hooks'
@@ -87,12 +87,12 @@ export default function ManagerDashboard() {
           <span className="inline-flex items-center gap-1.5 rounded-full bg-white/20 px-2.5 py-0.5 text-xs font-semibold text-white">{live && <span className="h-2 w-2 animate-pulse rounded-full bg-emerald-300 motion-reduce:animate-none" />}{live ? 'Live' : notStarted ? `Starts ${startsAt}` : 'Between shifts'}</span></span>}
         side={<button className={heroBtn} disabled={loading} onClick={() => reload()}><RefreshCw size={16} className={loading ? 'animate-spin' : ''} /> {loading ? 'Refreshing…' : 'Refresh'}</button>} />
       <PendingBanner />
-      <div className="mb-6 grid grid-cols-2 gap-3 md:grid-cols-3 2xl:grid-cols-6">
+      <ResolvedToday morning={dayTotal('morning')} night={dayTotal('night')} total={dayTotal()} reports={data.reps.length} live={live} />
+      <div className="mb-6 grid grid-cols-2 gap-3 lg:grid-cols-5 max-lg:[&>*:last-child]:col-span-2">
         <StatTile icon={Users} hue="violet" label="Assistants" value={assistants.length} hint={`${assistants.filter((a) => a.category === 'online').length} online · ${assistants.filter((a) => a.category === 'on_ground').length} on-ground`} />
         <StatTile icon={Zap} hue={workingNow.length < expectedNow.length && live ? 'amber' : 'emerald'} label="Working now" value={workingNow.length} meter={[workingNow.length, expectedNow.length]} hint={notStarted ? `${expectedNow.length} expected · starts ${startsAt}` : `of ${expectedNow.length} expected${afterOne ? ' (1–3 AM)' : ''}`} />
         <StatTile icon={SunMoon} hue="indigo" label="Assistants morning / night" value={`${morningIds.size} / ${nightIds.size}`} hint={`+ supervisors ${supMorning} / ${supNight}`} />
         <StatTile icon={ShieldCheck} hue="sky" label="Supervisors active" value={activeSups.length} hint={`of ${supervisors.length}`} />
-        <StatTile icon={MessageCircleHeart} hue="fuchsia" label="Resolved today" value={dayTotal()} hint={`Morning ${dayTotal('morning')} · Night ${dayTotal('night')} · ${data.reps.length} reports`} />
         <StatTile icon={AlertTriangle} hue={unresolved.some((i: any) => i.severity === 'critical') ? 'rose' : 'amber'} label="Open incidents" value={unresolved.length} hint={`${data.inc.length} total`} />
       </div>
 
@@ -268,6 +268,48 @@ function ShiftDetails({ assistantId, name, workDate, shift, people, onClose }: {
         </div>}
       </div>}
     </Modal>
+  )
+}
+
+const STARS = [[12, 14, 2], [30, 9, 1.5], [44, 20, 1.5], [58, 8, 2], [22, 88, 1.5], [38, 92, 1.5], [54, 88, 2], [8, 78, 1]]
+
+/** Resolved today as one sky: the morning's sun on the left, the night's moon on the right, the day's total in the middle. */
+function ResolvedToday({ morning, night, total, reports, live }: { morning: number; night: number; total: number; reports: number; live: 'morning' | 'night' | null }) {
+  const share = (n: number) => (total ? Math.round((n / total) * 100) : 0)
+  const m = share(morning), nt = total ? 100 - m : 0
+  const liveChip = <span className="ml-2 inline-flex items-center gap-1 rounded-full bg-white/90 px-2 py-0.5 align-middle text-xs font-bold text-emerald-700"><span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-500 motion-reduce:animate-none" />Live</span>
+  return (
+    <section aria-label="Resolved today" className="mb-3 overflow-hidden rounded-3xl bg-white shadow-lg ring-1 ring-slate-200">
+      <div className="relative grid grid-cols-2">
+        <div className="relative min-h-44 overflow-hidden bg-gradient-to-br from-amber-200 via-orange-300 to-rose-300 p-4 text-orange-950 sm:p-6">
+          <div className="pointer-events-none absolute -left-12 -top-12 h-44 w-44 rounded-full bg-yellow-100/50" />
+          <div className="pointer-events-none absolute -left-6 -top-6 h-32 w-32 rounded-full bg-yellow-100/70" />
+          <div className="relative">
+            <Sun size={30} className="text-orange-700" />
+            <div className="mt-2 text-sm font-semibold">Morning{live === 'morning' && liveChip}</div>
+            <div className="text-4xl font-extrabold leading-tight sm:text-5xl">{morning}</div>
+            <div className="text-sm font-medium">{m}%</div>
+          </div>
+        </div>
+        <div className="relative min-h-44 overflow-hidden bg-gradient-to-bl from-slate-950 via-indigo-900 to-violet-700 p-4 text-right text-white sm:p-6">
+          {STARS.map(([x, y, d]) => <span key={x} className="pointer-events-none absolute rounded-full bg-white/70" style={{ left: `${x}%`, top: `${y}%`, width: d * 2, height: d * 2 }} />)}
+          <div className="relative">
+            <Moon size={30} className="ml-auto fill-amber-100 text-amber-100" />
+            <div className="mt-2 text-sm font-semibold">Night{live === 'night' && liveChip}</div>
+            <div className="text-4xl font-extrabold leading-tight sm:text-5xl">{night}</div>
+            <div className="text-sm font-medium text-white/85">{nt}%</div>
+          </div>
+        </div>
+        <div className="absolute left-1/2 top-1/2 flex h-28 w-28 -translate-x-1/2 -translate-y-1/2 flex-col items-center justify-center rounded-full bg-white text-center shadow-xl ring-8 ring-white/35 sm:h-36 sm:w-36">
+          <div className="text-[11px] font-semibold text-slate-600 sm:text-xs">Resolved today</div>
+          <div className="text-4xl font-extrabold leading-none text-slate-900 sm:text-5xl">{total}</div>
+          <div className="mt-1 text-xs text-slate-500">{reports} report{reports === 1 ? '' : 's'}</div>
+        </div>
+      </div>
+      <div className="flex h-2.5 gap-0.5 bg-slate-100" role="img" aria-label={`Morning ${m}%, night ${nt}%`}>
+        <div className="bg-orange-400 transition-all duration-700" style={{ width: `${m}%` }} /><div className="bg-indigo-600 transition-all duration-700" style={{ width: `${nt}%` }} />
+      </div>
+    </section>
   )
 }
 

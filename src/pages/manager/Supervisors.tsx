@@ -1,10 +1,11 @@
 import { Fragment, useState } from 'react'
 import { cleanShift } from '../../lib/coverage'
-import { FileText, RefreshCw } from 'lucide-react'
+import { AlertTriangle, BellRing, CalendarDays, Clock, Crosshair, Download, FileText, Moon, RefreshCw, ShieldCheck, Sun, Trash2, Trophy, UserCheck } from 'lucide-react'
 import { supabase } from '../../lib/supabase'
 import { byId, useLoad, useTeam } from '../../lib/hooks'
-import { Badge, Card, ChatTypeChips, Empty, ErrorBox, Field, Loading, Modal, PageHeader, Rating, Success, avg, pct, shiftBadge } from '../../lib/ui'
+import { Badge, ChatTypeChips, Empty, ErrorBox, Field, Loading, Modal, Rating, Success, avg, pct, shiftBadge } from '../../lib/ui'
 import { addDays, coverLabel, coverWindow, currentShift, fmtDate, fmtDateTime, fmtTime, minutesSince, todayCairo, weekStart } from '../../lib/time'
+import { DateTile, Face, Hero, Panel, Ring, heroBtn, heroBtnGhost } from '../../lib/visual'
 import { exportExcel } from '../../lib/export'
 import { chatTypeCounts, chatTypeLabel, chatTypeOf, isCovered, reviewsNeeded, reviewLabel } from '../../lib/coverage'
 
@@ -19,6 +20,7 @@ export default function Supervisors() {
   const [spotFor, setSpotFor] = useState<string | null>(null)
   const [detail, setDetail] = useState<any>(null)
   const [msg, setMsg] = useState<string | null>(null)
+  const [allShifts, setAllShifts] = useState(false)
 
   const { data, loading, reload } = useLoad(async () => {
     const cur = currentShift()
@@ -138,10 +140,17 @@ export default function Supervisors() {
   }
 
   const metrics = (s: any) => <>
+    <div className="col-span-full flex flex-wrap items-center gap-4 rounded-2xl bg-slate-50 p-3">
+      <div className="flex cursor-help items-center gap-3" title="Of the supervisor's assistants, how many had at least 50% of their resolved chats reviewed.">
+        <Ring value={s.coverage} size={72} bad={s.coverage < 80} /><div className="text-xs font-semibold text-slate-600">Coverage <span className="font-normal text-slate-400">ⓘ</span></div></div>
+      <div className="min-w-[9rem] flex-1 cursor-help" title="Chats (Student IDs) the supervisor reviewed / all the chats their assistants resolved. Example: 125/176 = 125 reviewed out of 176 resolved.">
+        <div className="text-xs font-semibold text-slate-600">Chats reviewed / resolved <span className="font-normal text-slate-400">ⓘ</span></div>
+        <div className="text-2xl font-bold text-slate-900">{s.chats}<span className="text-base font-semibold text-slate-500">/{s.resolvedTotal}</span></div>
+        <div className="mt-1 h-2 overflow-hidden rounded-full bg-slate-200"><div className="h-full rounded-full bg-fuchsia-500" style={{ width: `${Math.min(100, pct(s.chats, s.resolvedTotal))}%` }} /></div>
+      </div>
+    </div>
     <Metric label="Shifts / final reports" value={`${s.shifts} / ${s.final}`} bad={s.final < s.shifts} hint="Shifts the supervisor checked in to / shifts closed with the final report. A running shift has no final report yet." />
     <Metric label="Updates (missed)" value={`${s.updates} (${s.missed})`} bad={s.missed > 0} hint="Hourly updates sent (and how many are missing so far). Only hours that already passed are counted." />
-    <Metric label="Coverage" value={`${s.coverage}%`} bad={s.coverage < 80} hint="Of the supervisor's assistants, how many had at least 50% of their resolved chats reviewed." />
-    <Metric label="Chats reviewed / resolved" value={`${s.chats}/${s.resolvedTotal}`} hint="Chats (Student IDs) the supervisor reviewed / all the chats their assistants resolved. Example: 125/176 = 125 reviewed out of 176 resolved." />
     <Metric label="Avg late check-in" value={`${s.avgLate} min`} bad={s.avgLate > 15} hint="On average, how many minutes after the shift start the supervisor checked in." />
     <Metric label="Feedback acknowledged" value={`${s.ack}%`} bad={s.ack < 60} hint="Share of the supervisor's reviews where the assistant pressed Got it to confirm reading the feedback." />
     <Metric label="Spot checks on time" value={`${s.spotsOnTime}/${s.spots}`} bad={s.spotsOnTime < s.spots} hint="Surprise checks you sent with Send spot check that were answered before the deadline / checks sent." />
@@ -152,111 +161,142 @@ export default function Supervisors() {
 
   return (
     <>
-      <PageHeader title="Supervision" subtitle="Evidence of real supervision: updates, coverage, Student IDs, spot checks, and consistency with assistants' reports."
-        actions={<>
-          <button className="btn-secondary" title="Refresh" onClick={() => reload()}><RefreshCw size={16} /> Refresh</button>
-          <select className="input !w-auto font-medium" value={from === to && period.days.includes(from) ? from : from === period.days[0] && to === period.days[period.days.length - 1] ? 'all' : ''}
+      <Hero title="Supervision" subtitle="Evidence of real supervision: updates, coverage, Student IDs, spot checks, and consistency with assistants' reports."
+        eyebrow={<><span className="flex h-8 w-8 items-center justify-center rounded-full bg-white/20"><ShieldCheck size={17} /></span> {liveSups.length ? <><b className="text-white">{liveSups.length}</b> on shift now</> : 'Nobody on shift now'}</>}
+        side={<>
+          <button className={heroBtn} title="Refresh" onClick={() => reload()}><RefreshCw size={16} /> Refresh</button>
+          <button className={heroBtnGhost} onClick={() => exportExcel(`supervision-${from}-to-${to}`, [{ name: 'Supervisors', rows: summary.map((s) => ({ Supervisor: s.sup.full_name, Shifts: s.shifts, 'Final reports': s.final, Updates: s.updates, 'Missed updates': s.missed, 'Coverage %': s.coverage, 'Chats reviewed': s.chats, 'Chats resolved': s.resolvedTotal, 'Avg late check-in (min)': s.avgLate, 'Feedback acknowledged %': s.ack, 'Batch-entry shifts': s.batch, 'Count mismatch (assistants)': s.inconsistent, 'Spot checks': s.spots, 'Answered on time': s.spotsOnTime })) }])}><Download size={16} /> Export Excel</button>
+        </>}>
+        <div className="flex flex-wrap items-center gap-2"><CalendarDays size={18} className="text-white/80" />
+          <select className="input !w-auto text-slate-800 font-medium" value={from === to && period.days.includes(from) ? from : from === period.days[0] && to === period.days[period.days.length - 1] ? 'all' : ''}
             onChange={(e) => { const v = e.target.value; if (v === 'all') { setFrom(period.days[0]); setTo(period.days[period.days.length - 1]) } else if (v) { setFrom(v); setTo(v) } }}>
             <option value="" disabled>Custom range</option>
             <option value="all">Whole period ({dm(period.days[0])} – {dm(period.days[period.days.length - 1])})</option>
             {period.days.map((d) => <option key={d} value={d}>{dayLabel(d)}{d === currentShift().work_date ? ' · current shift' : ''}</option>)}
           </select>
-          <input type="date" className="input !w-auto" value={from} onChange={(e) => setFrom(e.target.value)} />
-          <input type="date" className="input !w-auto" value={to} onChange={(e) => setTo(e.target.value)} />
-          <button className="btn-secondary" onClick={() => exportExcel(`supervision-${from}-to-${to}`, [{ name: 'Supervisors', rows: summary.map((s) => ({ Supervisor: s.sup.full_name, Shifts: s.shifts, 'Final reports': s.final, Updates: s.updates, 'Missed updates': s.missed, 'Coverage %': s.coverage, 'Chats reviewed': s.chats, 'Chats resolved': s.resolvedTotal, 'Avg late check-in (min)': s.avgLate, 'Feedback acknowledged %': s.ack, 'Batch-entry shifts': s.batch, 'Count mismatch (assistants)': s.inconsistent, 'Spot checks': s.spots, 'Answered on time': s.spotsOnTime })) }])}>Export Excel</button>
-        </>} />
+          <input type="date" className="input !w-auto text-slate-800" value={from} onChange={(e) => setFrom(e.target.value)} />
+          <input type="date" className="input !w-auto text-slate-800" value={to} onChange={(e) => setTo(e.target.value)} />
+        </div>
+      </Hero>
       {msg && <Success>{msg}</Success>}
 
       {liveSups.length ? liveSups.map((s) => {
         const ls = liveBySup[s.sup.id]
         return (
-          <div key={s.sup.id} className="card mb-4 border-2 border-emerald-300 overflow-hidden">
-            <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-4 bg-emerald-50">
-              <div>
-                <div className="flex items-center gap-2"><span className="relative flex h-3 w-3"><span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" /><span className="relative inline-flex rounded-full h-3 w-3 bg-emerald-500" /></span>
-                  <h2 className="text-lg font-bold">{s.sup.full_name}</h2><Badge tone="green">On shift now</Badge>{shiftBadge(ls.shift)}</div>
-                <div className="text-sm text-slate-600 mt-1">{coverWindow(ls).split && <><b>Hours {coverLabel(ls)}</b> · </>}Checked in {fmtTime(ls.check_in_at)} · {ls.supervisor_updates.length} updates · chats reviewed / resolved {ls.supervision_records.reduce((n: number, r: any) => n + r.chat_reviews.length, 0)}/{shiftStats(ls).resolvedTotal} · last update {ls.supervisor_updates.length ? `${minutesSince([...ls.supervisor_updates].map((u: any) => u.created_at).sort().pop())} min ago` : 'none yet'}</div>
+          <section key={s.sup.id} className="mb-4 overflow-hidden rounded-3xl bg-white shadow-lg ring-2 ring-emerald-300">
+            <div className="relative flex flex-wrap items-center justify-between gap-4 overflow-hidden bg-gradient-to-br from-emerald-700 via-teal-700 to-cyan-800 p-5 text-white">
+              <div className="pointer-events-none absolute -right-8 -top-14 h-44 w-44 rounded-full bg-white/10" />
+              <div className="relative flex min-w-0 flex-1 basis-72 items-center gap-4">
+                <span className="relative shrink-0"><Face name={s.sup.full_name} size="h-16 w-16 text-xl ring-4 ring-white/40" /><span className="absolute bottom-0 right-0 h-4 w-4 animate-pulse rounded-full bg-emerald-300 ring-2 ring-white motion-reduce:animate-none" /></span>
+                <div className="min-w-0">
+                  <h2 className="text-xl font-bold">{s.sup.full_name}</h2>
+                  <div className="mt-1 flex flex-wrap items-center gap-2 text-xs font-semibold"><span className="rounded-full bg-white px-2.5 py-0.5 text-emerald-800">On shift now</span>
+                    <span className="inline-flex items-center gap-1 rounded-full bg-white/20 px-2.5 py-0.5">{ls.shift === 'night' ? <Moon size={12} /> : <Sun size={12} />} {ls.shift === 'night' ? 'Night' : 'Morning'}</span>
+                    {coverWindow(ls).split && <span className="rounded-full bg-white/20 px-2.5 py-0.5">Hours {coverLabel(ls)}</span>}</div>
+                </div>
               </div>
-              <div className="flex gap-2">
-                <button className="btn-primary" onClick={() => setDetail(ls)}>See details for live shift</button>
-                <button className="btn-secondary" onClick={() => setSpotFor(s.sup.id)}>Send spot check</button>
+              <div className="relative flex flex-wrap gap-2">
+                <button className="btn rounded-xl bg-white font-semibold text-emerald-800 hover:bg-emerald-50" onClick={() => setDetail(ls)}>See details for live shift</button>
+                <button className={heroBtnGhost} onClick={() => setSpotFor(s.sup.id)}><Crosshair size={16} /> Send spot check</button>
               </div>
+              <dl className="relative grid w-full grid-cols-2 gap-2 sm:grid-cols-4">{([['Checked in', fmtTime(ls.check_in_at)], ['Updates', ls.supervisor_updates.length],
+                ['Reviewed / resolved', `${ls.supervision_records.reduce((n: number, r: any) => n + r.chat_reviews.length, 0)}/${shiftStats(ls).resolvedTotal}`],
+                ['Last update', ls.supervisor_updates.length ? `${minutesSince([...ls.supervisor_updates].map((u: any) => u.created_at).sort().pop())} min ago` : 'none yet']] as const).map(([k, v]) => (
+                <div key={k} className="rounded-2xl bg-white/15 px-3 py-2 ring-1 ring-white/20"><dt className="text-xs text-white/85">{k}</dt><dd className="text-lg font-bold">{v}</dd></div>))}</dl>
             </div>
             <div className="p-5">
-              <div className="text-xs text-slate-400 mb-2">Totals for {from === to ? fmtDate(from) : <>{fmtDate(from)} – {fmtDate(to)}</>}</div>
-              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 text-sm">{metrics(s)}</div>
+              <div className="text-xs text-slate-500 mb-2">Totals for {from === to ? fmtDate(from) : <>{fmtDate(from)} – {fmtDate(to)}</>}</div>
+              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2 text-sm">{metrics(s)}</div>
             </div>
-          </div>
+          </section>
         )
-      }) : <div className="card mb-4 p-5 text-sm text-slate-500 border-dashed">No supervisor is on shift right now.</div>}
+      }) : <div className="mb-4 flex items-center gap-3 rounded-3xl border-2 border-dashed border-violet-200 bg-violet-50/40 p-5 text-sm text-slate-600"><Moon size={20} className="text-violet-500" /> No supervisor is on shift right now.</div>}
 
       <div className="grid md:grid-cols-2 xl:grid-cols-3 gap-4 mb-6">
         {otherSups.map((s) => (
-          <div key={s.sup.id} className="card p-4">
-            <div className="flex items-start justify-between gap-2 mb-3">
-              <div><div className="font-semibold">{s.sup.full_name}</div><div className="mt-0.5"><Badge>Not on shift</Badge></div></div>
-              <button className="btn-secondary !py-1 !px-2 text-xs whitespace-nowrap" onClick={() => setSpotFor(s.sup.id)}>Spot check</button>
+          <div key={s.sup.id} className="min-w-0 overflow-hidden rounded-3xl bg-white shadow-sm ring-1 ring-slate-200 transition hover:shadow-md">
+            <div className="flex items-center gap-3 bg-gradient-to-r from-violet-100 via-fuchsia-50 to-amber-50 p-4">
+              <Face name={s.sup.full_name} size="h-11 w-11 text-sm" />
+              <div className="min-w-0 flex-1"><div className="truncate font-semibold text-slate-800">{s.sup.full_name}</div><div className="mt-0.5"><Badge>Not on shift</Badge></div></div>
+              <button className="btn-secondary !py-1 !px-2.5 rounded-full text-xs whitespace-nowrap" onClick={() => setSpotFor(s.sup.id)}><Crosshair size={13} /> Spot check</button>
             </div>
-            <div className="grid grid-cols-2 gap-x-3 gap-y-2.5 text-sm">{metrics(s)}</div>
+            <div className="grid grid-cols-2 gap-2 p-4 text-sm">{metrics(s)}</div>
           </div>
         ))}
       </div>
 
-      <Card title="Shift history">
-        {!data.ss.length ? <Empty>No supervisor shifts in this period.</Empty> : (
-          <div className="overflow-x-auto -m-5"><table className="tbl">
-            <thead><tr><th>Supervisor</th><th>Date</th><th>Shift</th><th>Check-in</th><th>Updates</th><th>Coverage</th><th>Reviewed / resolved</th><th>Ack.</th><th>Flags</th><th>Final report</th><th></th></tr></thead>
-            <tbody>{data.ss.map((s: any) => {
-              const x = shiftStats(s)
-              return <tr key={s.id} className="hover:bg-slate-50 cursor-pointer" onClick={() => setDetail(s)}>
-                <td className="font-semibold whitespace-nowrap text-brand-700">{people[s.supervisor_id]?.full_name}</td><td className="whitespace-nowrap">{fmtDate(s.work_date)}</td><td className="whitespace-nowrap">{shiftBadge(s.shift)}{coverWindow(s).split && <div className="text-[11px] text-slate-500">{coverLabel(s)}</div>}</td>
-                <td>{fmtTime(s.check_in_at)} {x.lateMin > 15 && <Badge tone="amber">+{x.lateMin}m</Badge>}</td>
-                <td>{x.updates}/{x.expected}</td><td>{x.covered}/{x.onShift}</td><td className="whitespace-nowrap">{x.chats}/{x.resolvedTotal}</td><td>{x.ack}%</td>
-                <td className="space-x-1">{x.batch && <Badge tone="red">Batch entry</Badge>}{x.inconsistent > 0 && <Badge tone="red">Mismatch: {x.mismatchIds.map((id) => people[id]?.full_name?.split(' ')[0]).join(', ')}</Badge>}{x.missed > 0 && <Badge tone="amber">{x.missed} missed</Badge>}</td>
-                <td>{s.final_submitted_at ? <button className="inline-flex items-center gap-1 rounded-full bg-emerald-100 text-emerald-800 px-2 py-0.5 text-xs font-semibold hover:bg-emerald-200 whitespace-nowrap" onClick={(e) => { e.stopPropagation(); setDetail(s) }}><FileText className="w-3 h-3" />{fmtTime(s.final_submitted_at)} · View</button> : liveBySup[s.supervisor_id]?.id === s.id ? <Badge tone="blue">Live</Badge> : <Badge tone="red">Missing</Badge>}</td>
-                <td className="whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
-                  <button className="text-xs text-brand-700 underline mr-3" onClick={() => setDetail(s)}>Details</button>
-                  <button className="text-xs text-rose-600 hover:underline" onClick={() => deleteShift(s)}>Delete</button>
-                </td>
-              </tr>
-            })}</tbody></table></div>
-        )}
-      </Card>
+      <Panel icon={Clock} hue="indigo" title="Shift history" actions={data.ss.length > 0 && <Badge tone="purple">{data.ss.length} shift{data.ss.length > 1 ? 's' : ''}</Badge>}>
+        {!data.ss.length ? <Empty>No supervisor shifts in this period.</Empty> : <>
+          <ul className="grid gap-3 lg:grid-cols-2">{(allShifts ? data.ss : data.ss.slice(0, 10)).map((s: any) => {
+            const x = shiftStats(s)
+            const running = liveBySup[s.supervisor_id]?.id === s.id
+            const cell = (k: string, v: any) => <div className="rounded-xl bg-slate-50 px-1 py-1.5 text-center"><div className="text-sm font-bold text-slate-900">{v}</div><div className="text-[11px] text-slate-500">{k}</div></div>
+            return <li key={s.id} className={`flex min-w-0 flex-col rounded-2xl p-4 ring-1 transition hover:shadow-md ${running ? 'bg-emerald-50/40 ring-emerald-200' : 'bg-white ring-slate-200'}`}>
+              <div className="flex items-start gap-3">
+                <DateTile ts={`${s.work_date}T12:00:00Z`} tone={s.shift === 'night' ? 'bg-indigo-700' : 'bg-orange-600'} />
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-2 font-semibold text-slate-800"><Face name={people[s.supervisor_id]?.full_name} size="h-6 w-6 text-[10px]" /><span className="min-w-0">{people[s.supervisor_id]?.full_name}</span></div>
+                  <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-500">{fmtDate(s.work_date)} {shiftBadge(s.shift)} {coverWindow(s).split && coverLabel(s)}</div>
+                  <div className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-slate-500">Check-in {fmtTime(s.check_in_at)} {x.lateMin > 15 && <Badge tone="amber">+{x.lateMin}m</Badge>}</div>
+                </div>
+                {s.final_submitted_at ? <button className="inline-flex shrink-0 items-center gap-1 rounded-full bg-emerald-100 px-2.5 py-1 text-xs font-semibold text-emerald-800 hover:bg-emerald-200" title="Final report" onClick={() => setDetail(s)}><FileText className="h-3 w-3" />{fmtTime(s.final_submitted_at)} · View</button>
+                  : running ? <Badge tone="blue">Live</Badge> : <Badge tone="red">Final report missing</Badge>}
+              </div>
+              <div className="mt-3 grid grid-cols-4 gap-2">{cell('Updates', `${x.updates}/${x.expected}`)}{cell('Coverage', `${x.covered}/${x.onShift}`)}{cell('Reviewed', `${x.chats}/${x.resolvedTotal}`)}{cell('Ack.', `${x.ack}%`)}</div>
+              {(x.batch || x.inconsistent > 0 || x.missed > 0) && <div className="mt-3 flex flex-wrap items-center gap-1.5"><AlertTriangle size={14} className="text-amber-600" />{x.batch && <Badge tone="red">Batch entry</Badge>}{x.inconsistent > 0 && <Badge tone="red">Mismatch: {x.mismatchIds.map((id) => people[id]?.full_name?.split(' ')[0]).join(', ')}</Badge>}{x.missed > 0 && <Badge tone="amber">{x.missed} missed</Badge>}</div>}
+              <div className="mt-auto flex items-center justify-between pt-3">
+                <button className="btn rounded-full bg-violet-50 !py-1 text-xs text-brand-700 hover:bg-violet-100" onClick={() => setDetail(s)}>Details</button>
+                <button className="btn rounded-full !py-1 text-xs text-rose-600 hover:bg-rose-50" onClick={() => deleteShift(s)}><Trash2 size={13} /> Delete</button>
+              </div>
+            </li>
+          })}</ul>
+          {data.ss.length > 10 && <button className="btn-secondary mt-4 w-full" onClick={() => setAllShifts(!allShifts)}>{allShifts ? 'Show fewer' : `Show all ${data.ss.length} shifts`}</button>}
+        </>}
+      </Panel>
 
       <Calibration from={from} to={to} people={people} />
 
-      <Card title="Spot checks" className="mt-6">
+      <Panel icon={BellRing} hue="amber" title="Spot checks" className="mt-6">
         {!data.spots.length ? <Empty>No spot checks sent.</Empty> : (
-          <div className="overflow-x-auto -m-5"><table className="tbl"><thead><tr><th>Sent</th><th>Supervisor</th><th>Question</th><th>Answer</th><th>Answered</th></tr></thead>
-            <tbody>{data.spots.map((s: any) => <tr key={s.id}><td>{fmtDateTime(s.sent_at)}</td><td>{people[s.supervisor_id]?.full_name}</td><td className="max-w-xs">{s.question}</td><td className="max-w-xs">{s.response ?? '—'}</td>
-              <td>{s.responded_at ? <Badge tone={s.responded_at <= s.due_at ? 'green' : 'amber'}>{fmtTime(s.responded_at)}</Badge> : new Date(s.due_at) < new Date() ? <Badge tone="red">No answer</Badge> : <Badge>Waiting</Badge>}</td></tr>)}</tbody></table></div>
+          <ul className="grid gap-3 lg:grid-cols-2">{data.spots.map((s: any) => <li key={s.id} className="min-w-0 rounded-2xl p-4 text-sm ring-1 ring-slate-200">
+            <div className="flex flex-wrap items-center gap-2"><Face name={people[s.supervisor_id]?.full_name} size="h-8 w-8 text-xs" />
+              <div className="min-w-0 flex-1"><div className="font-semibold text-slate-800">{people[s.supervisor_id]?.full_name}</div><div className="text-xs text-slate-500">Sent {fmtDateTime(s.sent_at)}</div></div>
+              {s.responded_at ? <Badge tone={s.responded_at <= s.due_at ? 'green' : 'amber'}>Answered {fmtTime(s.responded_at)}</Badge> : new Date(s.due_at) < new Date() ? <Badge tone="red">No answer</Badge> : <Badge>Waiting</Badge>}</div>
+            <p className="mt-3 mr-6 rounded-2xl rounded-tl-sm bg-amber-50 px-3 py-2 text-slate-700" dir="auto">{s.question}</p>
+            {s.response && <p className="ml-6 mt-2 rounded-2xl rounded-tr-sm bg-violet-600 px-3 py-2 text-white" dir="auto">{s.response}</p>}
+          </li>)}</ul>
         )}
-      </Card>
-
+      </Panel>
       <SpotModal supervisorId={spotFor} minutes={data.settings?.spot_check_response_minutes ?? 10} people={people} onClose={() => setSpotFor(null)} onDone={() => { setSpotFor(null); setMsg('Spot check sent.'); reload() }} />
       {detail && <ShiftDetails s={detail} people={people} interval={interval} splitMap={data.hasSplit ? data.split : null} onClose={() => setDetail(null)} onDelete={() => deleteShift(detail)} />}
 
-      <Card title="Supervisor ranking" className="mt-6">
+      <Panel icon={Trophy} hue="amber" title="Supervisor ranking" className="mt-6">
         {!ranked.length ? <Empty>No supervisor shifts in this period.</Empty> : (<>
-          <div className="overflow-x-auto -m-5"><table className="tbl">
-            <thead><tr><th>#</th><th>Supervisor</th><th>Score</th>{[['Coverage', 20], ['Updates', 20], ['Reviews', 15], ['Spot checks', 15], ['Final reports', 10], ['On time', 10], ['Live reviewing', 10]].map(([l, m]) => <th key={l} className="!text-[10px] whitespace-nowrap">{l}<span className="text-slate-400 font-normal"> /{m}</span></th>)}</tr></thead>
-            <tbody>{ranked.map((x, i) => (
-              <tr key={x.sup.id} className={i === 0 ? 'bg-amber-50' : ''}>
-                <td className="text-lg">{['🥇', '🥈', '🥉'][i] ?? i + 1}</td>
-                <td className="font-semibold whitespace-nowrap">{x.sup.full_name}</td>
-                <td><span className={`font-bold text-base ${x.score >= 80 ? 'text-emerald-600' : x.score >= 60 ? 'text-amber-600' : 'text-rose-600'}`}>{x.score}</span><span className="text-xs text-slate-400">/100</span></td>
-                {(['coverage', 'updates', 'reviews', 'spots', 'final', 'punctual', 'live'] as const).map((k) => <td key={k} className="text-slate-600">{Math.round(x.parts[k] * 10) / 10}{k === 'reviews' && <div className="text-[10px] text-slate-400 whitespace-nowrap">{perHour(x).toFixed(1)} / hour</div>}</td>)}
-              </tr>
-            ))}</tbody></table></div>
-          <p className="text-xs text-slate-400 mt-8">Score for {fmtDate(from)} – {fmtDate(to)}: coverage 20 + hourly updates sent 20 + chats reviewed per hour worked compared with the best supervisor 15 (a part-shift counts only its own hours) + spot checks answered on time 15 (full marks if none were sent) + final reports 10 + checking in on time 10 (loses points up to 1 hour late) + reviewing live, not in one batch at the end 10. Feedback acknowledged and count mismatches are left out because they depend on the assistants.</p>
+          <ol className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">{ranked.map((x, i) => (
+            <li key={x.sup.id} className={`min-w-0 rounded-3xl p-4 ring-1 ${['bg-gradient-to-b from-amber-100 to-white ring-amber-300', 'bg-gradient-to-b from-slate-200 to-white ring-slate-300', 'bg-gradient-to-b from-orange-100 to-white ring-orange-200'][i] ?? 'bg-white ring-slate-200'}`}>
+              <div className="flex items-center gap-3">
+                <span className="w-9 shrink-0 text-center text-3xl font-bold text-slate-500">{['🥇', '🥈', '🥉'][i] ?? i + 1}</span>
+                <Face name={x.sup.full_name} size="h-11 w-11 text-sm" />
+                <div className="min-w-0 flex-1 font-semibold text-slate-800">{x.sup.full_name}</div>
+                <div className="shrink-0 text-right"><span className="text-3xl font-extrabold text-slate-900">{x.score}</span><span className="text-xs text-slate-500">/100</span></div>
+              </div>
+              <ul className="mt-4 space-y-2 text-xs">{([['coverage', 'Coverage', 20], ['updates', 'Updates', 20], ['reviews', 'Reviews', 15], ['spots', 'Spot checks', 15], ['final', 'Final reports', 10], ['punctual', 'On time', 10], ['live', 'Live reviewing', 10]] as const).map(([k, l, max]) => (
+                <li key={k} className="grid grid-cols-[6.5rem_1fr_3.25rem] items-center gap-2">
+                  <span className="text-slate-600">{l}{k === 'reviews' && <span className="block text-[11px] text-slate-500">{perHour(x).toFixed(1)} / hour</span>}</span>
+                  <span className="h-2 overflow-hidden rounded-full bg-slate-200"><span className="block h-full rounded-full bg-violet-500" style={{ width: `${(x.parts[k] / max) * 100}%` }} /></span>
+                  <span className="text-right text-slate-500"><b className="text-slate-800">{Math.round(x.parts[k] * 10) / 10}</b>/{max}</span>
+                </li>))}</ul>
+            </li>))}</ol>
+          <p className="text-xs text-slate-500 mt-5">Score for {fmtDate(from)} – {fmtDate(to)}: coverage 20 + hourly updates sent 20 + chats reviewed per hour worked compared with the best supervisor 15 (a part-shift counts only its own hours) + spot checks answered on time 15 (full marks if none were sent) + final reports 10 + checking in on time 10 (loses points up to 1 hour late) + reviewing live, not in one batch at the end 10. Feedback acknowledged and count mismatches are left out because they depend on the assistants.</p>
         </>)}
-      </Card>
+      </Panel>
     </>
   )
 }
 
 const Metric = ({ label, value, bad, hint }: { label: string; value: any; bad?: boolean; hint?: string }) => (
-  <div title={hint} className={hint ? 'cursor-help' : ''}><div className="text-xs text-slate-500">{label}{hint && <span className="ml-1 text-slate-300">ⓘ</span>}</div><div className={`font-semibold ${bad ? 'text-rose-600' : 'text-slate-800'}`}>{value}</div></div>
+  <div title={hint} className={`min-w-0 rounded-xl px-3 py-2 ring-1 ${bad ? 'bg-rose-50 ring-rose-200' : 'bg-white ring-slate-200'} ${hint ? 'cursor-help' : ''}`}>
+    <div className="text-xs text-slate-500">{label}{hint && <span className="ml-1 text-slate-400">ⓘ</span>}</div><div className={`mt-0.5 text-base font-bold ${bad ? 'text-rose-700' : 'text-slate-900'}`}>{value}</div></div>
 )
 
 function SpotModal({ supervisorId, minutes, people, onClose, onDone }: any) {
@@ -286,17 +326,17 @@ function Calibration({ from, to, people }: { from: string; to: string; people: R
     return xs
   }, [from, to])
   return (
-    <Card title="Calibration: re-check a random sample" className="mt-6" actions={<button className="btn-secondary !py-1" onClick={reload}>New sample</button>}>
+    <Panel icon={UserCheck} hue="emerald" title="Calibration: re-check a random sample" className="mt-6" actions={<button className="btn-secondary !py-1" onClick={reload}>New sample</button>}>
       <p className="text-sm text-slate-500 mb-3">Look up each Student ID's chat in the Support Chat Dashboard and rate its accuracy yourself. The gap between your rating and the supervisor's shows how reliable their reviews are.</p>
       {!data?.length ? <Empty>No unchecked reviews in this period.</Empty> : (
-        <ul className="divide-y divide-slate-100">{data.map((c: any) => (
-          <li key={c.id} className="py-3 flex flex-wrap items-center justify-between gap-3 text-sm">
+        <ul className="space-y-2">{data.map((c: any) => (
+          <li key={c.id} className="rounded-2xl bg-emerald-50/40 p-3 ring-1 ring-emerald-100 flex flex-wrap items-center justify-between gap-3 text-sm">
             <div><div className="font-medium">Student ID {c.chat_ref}{chatTypeOf(c) ? ` (${chatTypeLabel(c).toLowerCase()})` : ''}</div><div className="text-xs text-slate-500">{people[c.supervision_records?.supervisor_shifts?.supervisor_id]?.full_name} rated {people[c.supervision_records?.assistant_id]?.full_name}: accuracy {c.accuracy ?? '—'}/5</div></div>
             <Rating value={null} onChange={async (v) => { await supabase.from('chat_reviews').update({ manager_accuracy: v, manager_reviewed_at: new Date().toISOString() }).eq('id', c.id); reload() }} />
           </li>
         ))}</ul>
       )}
-    </Card>
+    </Panel>
   )
 }
 
@@ -376,7 +416,7 @@ function ShiftDetails({ s, people, interval, splitMap, onClose, onDelete }: { s:
               const open = openA === id
               const rows = open ? reviewsOf(id) : []
               return <Fragment key={id}><tr className={`${mine.includes(id) ? '' : 'opacity-50'} cursor-pointer hover:bg-slate-50 ${open ? 'bg-brand-50' : ''}`} onClick={() => setOpenA(open ? null : id)}>
-                <td className="font-medium whitespace-nowrap text-brand-700"><span className="inline-block w-3 text-slate-400">{open ? '▾' : '▸'}</span> <span className="underline decoration-dotted">{people[id]?.full_name}</span></td>
+                <td className="font-medium whitespace-nowrap text-brand-700"><span className="inline-block w-3 text-slate-400">{open ? '▾' : '▸'}</span> <Face name={people[id]?.full_name} size="mr-1 h-6 w-6 text-[10px]" /> <span className="underline decoration-dotted">{people[id]?.full_name}</span></td>
                 <td>{t ? (t === sh.supervisor_id ? <Badge tone="green">This supervisor</Badge> : people[t]?.full_name?.split(' ')[0]) : <span className="text-slate-400">not split</span>}</td>
                 <td>{a ? fmtTime(a.check_in_at) : <Badge tone="red">No</Badge>}</td>
                 <td>{(() => {
@@ -407,14 +447,14 @@ function ShiftDetails({ s, people, interval, splitMap, onClose, onDelete }: { s:
           <div>
             <h3 className="font-semibold mb-2">Hourly updates</h3>
             {!updates.length ? <p className="text-slate-400">No updates yet.</p> : <ul className="space-y-2">{updates.map((u: any) => (
-              <li key={u.id} className="rounded-lg border border-slate-200 p-2"><span className="text-slate-400 mr-2">{fmtTime(u.created_at)}</span>
+              <li key={u.id} className="rounded-xl bg-sky-50/60 p-3 ring-1 ring-sky-100"><span className="text-slate-400 mr-2">{fmtTime(u.created_at)}</span>
                 {u.online_assistant_ids.length} online, {u.absent_assistant_ids.length} absent{u.open_chats != null ? `, ${u.open_chats} open chats` : ''}
                 {u.problems && <div className="text-xs text-slate-600 mt-1">{u.problems}</div>}{u.needs_intervention && <Badge tone="red">Needs manager</Badge>}</li>))}</ul>}
           </div>
           <div>
             <h3 className="font-semibold mb-2">Spot checks</h3>
             {!data.spots.length ? <p className="text-slate-400">No spot checks sent on this day.</p> : <ul className="space-y-2">{data.spots.map((x: any) => (
-              <li key={x.id} className="rounded-lg border border-slate-200 p-2">
+              <li key={x.id} className="rounded-xl bg-amber-50/60 p-3 ring-1 ring-amber-100">
                 <div className="flex justify-between gap-2"><span className="text-slate-400">Sent {fmtTime(x.sent_at)}</span>
                   {x.responded_at ? <Badge tone={x.responded_at <= x.due_at ? 'green' : 'amber'}>Answered {fmtTime(x.responded_at)}{x.responded_at > x.due_at ? ' (late)' : ''}</Badge> : new Date(x.due_at) < new Date() ? <Badge tone="red">No answer</Badge> : <Badge>Waiting until {fmtTime(x.due_at)}</Badge>}</div>
                 <div className="mt-1">{x.question}</div>{x.response && <div className="mt-1 text-slate-600"><b>Answer:</b> {x.response}</div>}</li>))}</ul>}
@@ -438,7 +478,7 @@ function ShiftDetails({ s, people, interval, splitMap, onClose, onDelete }: { s:
 }
 
 const Stat2 = ({ label, value, hint, bad }: { label: string; value: any; hint?: string; bad?: boolean }) => (
-  <div className="rounded-lg border border-slate-200 p-3"><div className="text-xs text-slate-500">{label}</div><div className={`text-lg font-bold ${bad ? 'text-rose-600' : ''}`}>{value}</div>{hint && <div className="text-[11px] text-slate-400">{hint}</div>}</div>
+  <div className={`rounded-2xl bg-gradient-to-br to-white p-3 ring-1 ${bad ? 'from-rose-50 ring-rose-200' : 'from-violet-50 ring-violet-200'}`}><div className="text-xs text-slate-600">{label}</div><div className={`text-xl font-bold ${bad ? 'text-rose-700' : 'text-slate-900'}`}>{value}</div>{hint && <div className="text-[11px] text-slate-500">{hint}</div>}</div>
 )
 
 // Work month: from the 13th of a month to the 12th of the next one.
