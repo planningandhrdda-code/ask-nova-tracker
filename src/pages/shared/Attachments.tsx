@@ -1,15 +1,16 @@
 import { useRef, useState } from 'react'
-import { ArrowLeft, ChevronRight, Download, File, FileArchive, FileAudio, FileImage, FileSpreadsheet, FileText, FileVideo, Folder, FolderPlus, Pencil, Presentation, Trash2, Upload } from 'lucide-react'
+import { ArrowLeft, ChevronRight, Download, File, FileArchive, FileAudio, FileImage, FileSpreadsheet, FileText, FileVideo, Folder, FolderPlus, Lock, Paperclip, Pencil, Presentation, Trash2, Upload } from 'lucide-react'
 import { supabase } from '../../lib/supabase'
 import { useAuth } from '../../lib/auth'
 import { useLoad } from '../../lib/hooks'
 import { Card, Empty, ErrorBox, Field, Loading, Modal, PageHeader, Success } from '../../lib/ui'
 import { fmtDate } from '../../lib/time'
+import MaterialLinks from '../../components/MaterialLinks'
 
 const MAX_MB = 50 // Supabase free plan: 50 MB per file, 1 GB in total
 const BUCKET = 'student-files'
 // Folder colours (full class names so Tailwind keeps them).
-const COLORS: Record<string, { icon: string; dot: string }> = {
+export const COLORS: Record<string, { icon: string; dot: string }> = {
   amber: { icon: 'text-amber-500 fill-amber-200', dot: 'bg-amber-400' },
   red: { icon: 'text-rose-500 fill-rose-200', dot: 'bg-rose-500' },
   orange: { icon: 'text-orange-500 fill-orange-200', dot: 'bg-orange-500' },
@@ -20,13 +21,15 @@ const COLORS: Record<string, { icon: string; dot: string }> = {
   pink: { icon: 'text-pink-500 fill-pink-200', dot: 'bg-pink-500' },
   gray: { icon: 'text-slate-500 fill-slate-200', dot: 'bg-slate-500' },
 }
-const colorOf = (c?: string) => COLORS[c ?? 'amber'] ?? COLORS.amber
+export const colorOf = (c?: string) => COLORS[c ?? 'amber'] ?? COLORS.amber
 const size = (b?: number | null) => (b == null ? '—' : b < 1024 * 1024 ? `${Math.max(1, Math.round(b / 1024))} KB` : `${(b / 1024 / 1024).toFixed(1)} MB`)
 
-/** Student's attachments: folders of files that go out to students. Everyone views; the manager manages. */
+/** Attachments: Students attachments (folders of files that go out to students; everyone views, the manager manages)
+ *  and Confidential material (Drive links, shown only to the people the manager chose). */
 export default function Attachments() {
   const { profile } = useAuth()
   const isManager = profile!.role === 'manager'
+  const [section, setSection] = useState<'students' | 'confidential'>('students')
   const [folderId, setFolderId] = useState<string | null>(null)
   const [naming, setNaming] = useState<{ id?: string; name: string; color: string } | null>(null)
   const [renaming, setRenaming] = useState<{ f: any; name: string } | null>(null)
@@ -34,14 +37,15 @@ export default function Attachments() {
   const [err, setErr] = useState<string | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
   const fileInput = useRef<HTMLInputElement>(null)
-  const { data, loading, reload } = useLoad(async () => {
-    const [f, s] = await Promise.all([
+  const { data, reload } = useLoad(async () => {
+    const [f, s, l] = await Promise.all([
       supabase.from('attachment_folders').select('*').order('created_at'),
       supabase.from('student_files').select('*').order('created_at', { ascending: false }),
+      supabase.from('material_links').select('*').order('created_at'),
     ])
-    return { folders: f.data ?? [], files: s.data ?? [] }
+    return { folders: f.data ?? [], files: s.data ?? [], links: l.data ?? [] }
   })
-  if (loading || !data) return <Loading />
+  if (!data) return <Loading />
   const folder = data.folders.find((f: any) => f.id === folderId)
   const filesOf = (id: string) => data.files.filter((x: any) => x.folder_id === id)
   const childrenOf = (id: string | null) => data.folders.filter((f: any) => (f.parent_id ?? null) === id)
@@ -104,10 +108,19 @@ export default function Attachments() {
     if (error) setErr(error.message); else { setNaming(null); setMsg(naming.id ? 'Folder renamed.' : 'Folder created.'); reload() }
   }
 
+  const confidential = section === 'confidential'
+  const tabs = <div className="mb-5 grid grid-cols-2 gap-2 sm:inline-grid" role="tablist">
+    {([['students', 'Students attachments', Paperclip], ['confidential', 'Confidential material', Lock]] as const).map(([k, label, Icon]) => { const on = (k === 'confidential') === confidential; return (
+      <button key={k} role="tab" aria-selected={on} onClick={() => { setSection(k); setMsg(null); setErr(null) }}
+        className={`flex items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold ring-1 transition ${on ? 'bg-brand-700 text-white ring-brand-700' : 'bg-white text-slate-600 ring-slate-200 hover:bg-slate-50'}`}><Icon size={16} className="shrink-0" /> {label}</button>) })}
+  </div>
+  if (confidential) return <><PageHeader title="Attachments" />{tabs}<MaterialLinks links={data.links} isManager={isManager} reload={reload} /></>
+
   return (
     <>
-      <PageHeader title="Student's attachments" subtitle={isManager ? `Files we send to students. Everyone on the team can open and download them. ${size(used)} used of 1 GB.` : 'Files we send to students. Open or download what you need.'}
+      <PageHeader title="Attachments" subtitle={isManager ? `Files we send to students. Everyone on the team can open and download them. ${size(used)} used of 1 GB.` : 'Files we send to students. Open or download what you need.'}
         actions={isManager && <button className="btn-primary" onClick={() => setNaming({ name: '', color: 'amber' })}><FolderPlus size={16} /> {folder ? `New folder in ${folder.name}` : 'New folder'}</button>} />
+      {tabs}
       {msg && <Success>{msg}</Success>}
       <ErrorBox error={err} />
 
@@ -159,9 +172,7 @@ export default function Attachments() {
       <Modal open={!!naming} onClose={() => setNaming(null)} title={naming?.id ? 'Edit folder' : folder ? `New folder in ${folder.name}` : 'New folder'}>
         <form className="space-y-3" onSubmit={saveName}>
           <Field label="Folder name"><input className="input" autoFocus required value={naming?.name ?? ''} onChange={(e) => setNaming({ ...naming!, name: e.target.value })} placeholder="e.g. Revision sheets" /></Field>
-          <Field label="Colour"><div className="flex flex-wrap gap-2">{Object.entries(COLORS).map(([k, c]) => (
-            <button type="button" key={k} title={k} onClick={() => setNaming({ ...naming!, color: k })}
-              className={`h-8 w-8 rounded-full ${c.dot} ${naming?.color === k ? 'ring-2 ring-offset-2 ring-slate-800' : ''}`} />))}</div></Field>
+          <Field label="Colour"><ColorPicker value={naming?.color ?? 'amber'} onChange={(color) => setNaming({ ...naming!, color })} /></Field>
           <button className="btn-primary w-full">{naming?.id ? 'Save' : 'Create folder'}</button>
         </form>
       </Modal>
@@ -169,7 +180,23 @@ export default function Attachments() {
   )
 }
 
-function Tile({ icon, name, meta, actions, onOpen }: { icon: React.ReactNode; name: string; meta: string; actions?: React.ReactNode; onOpen: () => void }) {
+export function ColorPicker({ value, onChange }: { value: string; onChange: (c: string) => void }) {
+  return <div className="flex flex-wrap gap-2">{Object.entries(COLORS).map(([k, c]) => (
+    <button type="button" key={k} title={k} aria-label={k} aria-pressed={value === k} onClick={() => onChange(k)}
+      className={`h-8 w-8 rounded-full ${c.dot} ${value === k ? 'ring-2 ring-offset-2 ring-slate-800' : ''}`} />))}</div>
+}
+/** A folder or file tile. With href it is a real link that opens in a new tab. */
+export function Tile({ icon, name, meta, actions, onOpen, href }: { icon: React.ReactNode; name: string; meta: string; actions?: React.ReactNode; onOpen?: () => void; href?: string }) {
+  if (href) return (
+    <div className="card relative flex flex-col items-center text-center p-3 pt-5 hover:border-brand-500 hover:shadow-md transition" title={name}>
+      <a href={href} target="_blank" rel="noopener noreferrer" className="flex w-full flex-col items-center">
+        <span className="h-16 flex items-center justify-center">{icon}</span>
+        <span className="mt-2 text-sm font-medium leading-snug line-clamp-2 break-words w-full" dir="auto">{name}</span>
+        <span className="text-[11px] text-slate-500 mt-0.5">{meta}</span>
+      </a>
+      {actions && <div className="flex gap-0.5 mt-2">{actions}</div>}
+    </div>
+  )
   return (
     <div className="card group relative flex flex-col items-center text-center p-3 pt-5 cursor-pointer hover:border-brand-500 hover:shadow-md transition" onClick={onOpen} title={name}>
       <div className="h-16 flex items-center justify-center">{icon}</div>
@@ -179,7 +206,7 @@ function Tile({ icon, name, meta, actions, onOpen }: { icon: React.ReactNode; na
     </div>
   )
 }
-function IconBtn({ title, onClick, danger, children }: { title: string; onClick: () => void; danger?: boolean; children: React.ReactNode }) {
+export function IconBtn({ title, onClick, danger, children }: { title: string; onClick: () => void; danger?: boolean; children: React.ReactNode }) {
   return <button title={title} onClick={onClick} className={`p-1.5 rounded-md text-slate-400 hover:bg-slate-100 ${danger ? 'hover:text-rose-600' : 'hover:text-slate-700'}`}>{children}</button>
 }
 function fileType(name: string) {
