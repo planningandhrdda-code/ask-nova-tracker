@@ -395,13 +395,13 @@ const FIRST_MONTH = '2026-12-01'   // the tracker started in December 2026
 function InOut({ s, late = 0, running = !s.final_submitted_at }: { s: any; late?: number; running?: boolean }) {
   const out = s.final_submitted_at
   return <div className="grid grid-cols-2 gap-2">
-    <div className="min-w-0 rounded-2xl bg-gradient-to-br from-emerald-100 to-emerald-50 p-3 ring-1 ring-emerald-200">
-      <div className="flex items-center gap-1.5 text-xs font-semibold text-emerald-800"><LogIn size={14} /> Check-in</div>
-      <div className="mt-0.5 flex flex-wrap items-center gap-x-2 text-xl font-extrabold text-emerald-950">{fmtTime(s.check_in_at)}{late > 15 && <Badge tone="amber">+{late}m</Badge>}</div>
+    <div className="min-w-0 flex flex-wrap items-center justify-between gap-x-2 rounded-xl bg-gradient-to-br from-emerald-100 to-emerald-50 px-2.5 py-1.5 ring-1 ring-emerald-200">
+      <div className="flex items-center gap-1 text-xs font-semibold text-emerald-800"><LogIn size={13} /> Check-in</div>
+      <div className="flex flex-wrap items-center gap-x-1.5 text-sm font-bold text-emerald-950">{fmtTime(s.check_in_at)}{late > 15 && <Badge tone="amber">+{late}m</Badge>}</div>
     </div>
-    <div title="Supervisors check out by sending the final report" className={`min-w-0 rounded-2xl p-3 ring-1 ${out ? 'bg-gradient-to-br from-indigo-100 to-indigo-50 ring-indigo-200' : running ? 'bg-slate-50 ring-slate-200' : 'bg-rose-50 ring-rose-200'}`}>
-      <div className={`flex items-center gap-1.5 text-xs font-semibold ${out ? 'text-indigo-800' : running ? 'text-slate-600' : 'text-rose-800'}`}><LogOut size={14} /> Check-out</div>
-      <div className={`mt-0.5 font-extrabold ${out ? 'text-xl text-indigo-950' : `text-sm leading-7 ${running ? 'text-slate-600' : 'text-rose-700'}`}`}>{out ? fmtTime(out) : running ? 'Still on shift' : 'No final report'}</div>
+    <div title="Supervisors check out by sending the final report" className={`flex min-w-0 flex-wrap items-center justify-between gap-x-2 rounded-xl px-2.5 py-1.5 ring-1 ${out ? 'bg-gradient-to-br from-indigo-100 to-indigo-50 ring-indigo-200' : running ? 'bg-slate-50 ring-slate-200' : 'bg-rose-50 ring-rose-200'}`}>
+      <div className={`flex items-center gap-1 text-xs font-semibold ${out ? 'text-indigo-800' : running ? 'text-slate-600' : 'text-rose-800'}`}><LogOut size={13} /> Check-out</div>
+      <div className={`font-bold ${out ? 'text-sm text-indigo-950' : `text-xs leading-5 ${running ? 'text-slate-600' : 'text-rose-700'}`}`}>{out ? fmtTime(out) : running ? 'Still on shift' : 'No final report'}</div>
     </div>
   </div>
 }
