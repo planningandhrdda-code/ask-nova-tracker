@@ -12,6 +12,9 @@ export function cairoParts(d = new Date()) {
 
 export const todayCairo = () => cairoParts().date
 
+/** The work day a moment belongs to: a night shift runs past midnight, so anything before 6 AM counts for the day before. */
+export const workDayOf = (iso: string) => cairoParts(new Date(new Date(iso).getTime() - 6 * 3600000)).date
+
 export function addDays(date: string, n: number) {
   const d = new Date(date + 'T12:00:00Z')
   d.setUTCDate(d.getUTCDate() + n)
