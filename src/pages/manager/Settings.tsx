@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { supabase } from '../../lib/supabase'
 import { useLoad } from '../../lib/hooks'
 import { Card, ErrorBox, Field, Loading, PageHeader, Success } from '../../lib/ui'
+import { DriveCard } from '../../components/DriveCard'
 import { WEEK_DAYS } from '../../lib/time'
 
 const NUM: [string, string][] = [
@@ -49,6 +50,7 @@ export default function Settings() {
           <button className="btn-primary">Save settings</button>
         </form>
       </Card>
+      <DriveCard />
       <ResetCard />
     </>
   )
