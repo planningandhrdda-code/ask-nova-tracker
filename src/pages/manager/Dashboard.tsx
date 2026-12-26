@@ -2,7 +2,7 @@ import { chatTypeLabel } from '../../lib/coverage'
 import { cleanShift } from '../../lib/coverage'
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
-import { AlertTriangle, BellRing, CheckCircle2, ChevronRight,  FileWarning, MessagesSquare, Moon, RefreshCw, ShieldCheck, Sun, SunMoon, UserX, Users, Zap } from 'lucide-react'
+import { AlertTriangle, BellRing, Building2, CheckCircle2, ChevronRight,  FileWarning, MessagesSquare, Moon, RefreshCw, ShieldCheck, Sun, SunMoon, UserX, Wifi, Users, Zap } from 'lucide-react'
 import { usePending } from '../../lib/pending'
 import { supabase } from '../../lib/supabase'
 import { byId, useLoad, useTeam } from '../../lib/hooks'
@@ -77,6 +77,12 @@ export default function ManagerDashboard() {
   const shiftTotal = onShiftIds.reduce((t, id) => t + (resolvedOf(id) ?? 0), 0)
   const best = Math.max(1, ...onShiftIds.map((id) => resolvedOf(id) ?? 0))
   const noCheckIn = live ? onShiftIds.filter((id) => !data.att.some((a: any) => a.user_id === id && a.shift === cur.shift)) : []
+  // Morning only: the office (on-ground) team and the online team are shown apart. The night shift is all online.
+  const onGround = onShiftIds.filter((id) => people[id]?.category === 'on_ground')
+  const groups: { title: string | null; icon: any; ids: string[] }[] = cur.shift === 'morning'
+    ? [{ title: 'On-ground assistants', icon: Building2, ids: onGround }, { title: 'Online assistants', icon: Wifi, ids: onShiftIds.filter((id) => !onGround.includes(id)) }]
+    : [{ title: null, icon: null, ids: onShiftIds }]
+  const fromHome = (id: string) => people[id]?.category === 'on_ground' && data.sched.some((s: any) => s.user_id === id && s.shift === cur.shift && s.work_place === 'home')
   const serious = unresolved.filter((i: any) => ['high', 'critical'].includes(i.severity))
 
   return (
@@ -88,12 +94,11 @@ export default function ManagerDashboard() {
         side={<button className={heroBtn} disabled={loading} onClick={() => reload()}><RefreshCw size={16} className={loading ? 'animate-spin' : ''} /> {loading ? 'Refreshing…' : 'Refresh'}</button>} />
       <PendingBanner />
       <ResolvedToday morning={dayTotal('morning')} night={dayTotal('night')} total={dayTotal()} reports={data.reps.length} live={live} />
-      <div className="mb-6 grid grid-cols-2 gap-3 lg:grid-cols-5 max-lg:[&>*:last-child]:col-span-2">
+      <div className="mb-6 grid grid-cols-2 gap-3 lg:grid-cols-4">
         <StatTile icon={Users} hue="violet" label="Assistants" value={assistants.length} hint={`${assistants.filter((a) => a.category === 'online').length} online · ${assistants.filter((a) => a.category === 'on_ground').length} on-ground`} />
         <StatTile icon={Zap} hue={workingNow.length < expectedNow.length && live ? 'amber' : 'emerald'} label="Working now" value={workingNow.length} meter={[workingNow.length, expectedNow.length]} hint={notStarted ? `${expectedNow.length} expected · starts ${startsAt}` : `of ${expectedNow.length} expected${afterOne ? ' (1–3 AM)' : ''}`} />
         <StatTile icon={SunMoon} hue="indigo" label="Assistants morning / night" value={`${morningIds.size} / ${nightIds.size}`} hint={`+ supervisors ${supMorning} / ${supNight}`} />
         <StatTile icon={ShieldCheck} hue="sky" label="Supervisors active" value={activeSups.length} hint={`of ${supervisors.length}`} />
-        <StatTile icon={AlertTriangle} hue={unresolved.some((i: any) => i.severity === 'critical') ? 'rose' : 'amber'} label="Open incidents" value={unresolved.length} hint={`${data.inc.length} total`} />
       </div>
 
       {details && <ShiftDetails assistantId={details} name={people[details]?.full_name ?? ''} workDate={cur.work_date} shift={cur.shift} people={people} onClose={() => setDetails(null)} />}
@@ -101,7 +106,12 @@ export default function ManagerDashboard() {
         <Panel icon={Users} hue="violet" title={notStarted ? `Next shift: assistants (starts ${startsAt})` : 'Live shift: assistants'} className="xl:col-span-2"
           actions={onShiftIds.length > 0 && <span className="rounded-full bg-emerald-50 px-3 py-1 text-sm text-emerald-800 ring-1 ring-emerald-200">Resolved <b>{shiftTotal}</b> total</span>}>
           {!onShiftIds.length ? <Empty>No assistants scheduled for this shift.</Empty> : (
-            <ul className="grid gap-3 sm:grid-cols-2">{onShiftIds.map((id) => {
+            <div className="space-y-6">{groups.map((g) => <section key={g.title ?? 'all'}>
+              {g.title && <h3 className="mb-3 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm font-bold text-slate-800"><g.icon size={17} className="text-violet-600" /> {g.title}
+                <span className="rounded-full bg-violet-100 px-2 py-0.5 text-xs text-violet-800">{g.ids.length}</span>
+                {g.ids.length > 0 && <span className="ml-auto text-xs font-medium text-slate-500">Resolved <b className="text-slate-800">{g.ids.reduce((t, id) => t + (resolvedOf(id) ?? 0), 0)}</b></span>}</h3>}
+              {!g.ids.length && <p className="rounded-2xl bg-slate-50 p-4 text-sm text-slate-500">Nobody from this team on this shift.</p>}
+              <ul className="grid grid-cols-2 gap-2 sm:gap-3">{g.ids.map((id) => {
               const a = data.att.find((x: any) => x.user_id === id && x.shift === cur.shift)
               const rep = data.reps.find((r: any) => r.assistant_id === id && r.shift === cur.shift)
               const supd = supNow.some((s: any) => s.supervision_records.some((r: any) => r.assistant_id === id))
@@ -110,31 +120,33 @@ export default function ManagerDashboard() {
               // While the assistant is still working the number keeps changing (even after they pressed Submit), so it's "so far".
               // It becomes final once they check out or the shift ends.
               const working = live && a && !a.check_out_at
-              const row = (k: string, v: any) => <div className="flex items-center justify-between gap-2"><dt className="text-slate-500">{k}</dt><dd className="text-right font-medium text-slate-700">{v}</dd></div>
-              return <li key={id}>
-                <button type="button" onClick={() => setDetails(id)} className={`group flex h-full w-full flex-col rounded-2xl p-4 text-left ring-1 transition hover:shadow-md ${a && !a.check_out_at ? 'bg-emerald-50/40 ring-emerald-200' : !a && !notStarted ? 'bg-rose-50/40 ring-rose-200' : 'bg-white ring-slate-200'}`}>
-                  <div className="flex w-full items-center gap-3">
-                    <Face name={p?.full_name} size="h-11 w-11 text-sm" />
-                    <div className="min-w-0 flex-1"><div className="truncate font-semibold text-slate-800">{p?.full_name}</div><div className="text-xs text-slate-500">{categoryLabel(p?.category)}</div></div>
+              const row = (k: string, v: any) => <div className="flex flex-wrap items-center justify-between gap-x-2"><dt className="text-slate-500">{k}</dt><dd className="text-right font-medium text-slate-700">{v}</dd></div>
+              return <li key={id} className="min-w-0">
+                <button type="button" onClick={() => setDetails(id)} className={`group flex h-full w-full flex-col rounded-2xl p-3 text-left sm:p-4 ring-1 transition hover:shadow-md ${a && !a.check_out_at ? 'bg-emerald-50/40 ring-emerald-200' : !a && !notStarted ? 'bg-rose-50/40 ring-rose-200' : 'bg-white ring-slate-200'}`}>
+                  <div className="flex w-full flex-wrap items-center gap-x-2 gap-y-1.5 sm:flex-nowrap sm:gap-3">
+                    <Face name={p?.full_name} size="h-8 w-8 text-xs sm:h-11 sm:w-11 sm:text-sm" />
+                    <div className="min-w-0 flex-1 max-sm:basis-[calc(100%-2.5rem)]"><div className="line-clamp-2 text-sm font-semibold leading-tight text-slate-800 sm:truncate sm:text-base">{p?.full_name}</div>
+                      <div className={`text-xs text-slate-500 ${fromHome(id) ? '' : 'max-sm:hidden'}`}>{fromHome(id) ? 'From home today' : categoryLabel(p?.category)}</div></div>
                     {a && !a.check_out_at ? <Badge tone="green">Working</Badge> : a ? <Badge>Checked out</Badge> : null}
                   </div>
-                  <div className="mt-3 w-full">
-                    <div className="flex items-end justify-between gap-2">
+                  <div className="mt-2 w-full sm:mt-3">
+                    <div className="flex flex-wrap items-end justify-between gap-x-2">
                       {n == null && !a ? <span className="text-sm text-slate-500">Resolved {notStarted ? '—' : <Badge tone={live ? 'gray' : 'red'}>Missing</Badge>}</span>
-                        : <span><span className="text-2xl font-bold text-slate-900">{n ?? 0}</span> <span className="text-xs text-slate-500">resolved {working ? 'so far' : rep ? '· final' : ''}</span></span>}
+                        : <span><span className="text-xl font-bold text-slate-900 sm:text-2xl">{n ?? 0}</span> <span className="text-xs text-slate-500">resolved {working ? 'so far' : rep ? '· final' : ''}</span></span>}
                       {rep ? <span className="text-xs font-medium text-emerald-700">✓ report sent</span> : a && !working && <Badge tone="red">No report</Badge>}
                     </div>
                     <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-slate-200/80"><div className="h-full rounded-full bg-fuchsia-500" style={{ width: `${((n ?? 0) / best) * 100}%` }} /></div>
                   </div>
-                  <dl className="mt-3 w-full space-y-1.5 text-xs">
+                  <dl className="mt-2 w-full space-y-1 text-xs sm:mt-3 sm:space-y-1.5">
                     {row('Supervisor', supOf(id).map((x: string) => people[x]?.full_name?.split(' ')[0]).join(' / ') || '—')}
                     {row('Check-in', a ? fmtTime(a.check_in_at) : notStarted ? <Badge tone="blue">Starts {data.sched.find((x: any) => x.user_id === id && x.shift === cur.shift)?.start_time?.slice(0, 5) ?? startsAt}</Badge> : <Badge tone="red">Not checked in</Badge>)}
                     {row('Supervised', supd ? <Badge tone="green">Yes</Badge> : notStarted && !a ? '—' : <Badge tone="amber">Not yet</Badge>)}
                   </dl>
-                  <span className="mt-auto flex items-center gap-1 pt-3 text-xs font-semibold text-brand-700">See details <ChevronRight size={14} className="transition group-hover:translate-x-0.5" /></span>
+                  <span className="mt-auto hidden items-center gap-1 pt-3 sm:flex text-xs font-semibold text-brand-700">See details <ChevronRight size={14} className="transition group-hover:translate-x-0.5" /></span>
                 </button>
               </li>
-            })}</ul>
+              })}</ul>
+            </section>)}</div>
           )}
         </Panel>
 
@@ -196,6 +208,10 @@ export default function ManagerDashboard() {
           )}
         </Panel>
       </div>
+
+      <Link to="/incidents" className="mt-6 block rounded-2xl transition hover:shadow-md">
+        <StatTile icon={AlertTriangle} hue={unresolved.some((i: any) => i.severity === 'critical') ? 'rose' : 'amber'} label="Open incidents" value={unresolved.length} hint={`${data.inc.length} total · tap to open`} />
+      </Link>
     </>
   )
 }
