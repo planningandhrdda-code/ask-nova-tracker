@@ -1,6 +1,7 @@
 import { fetchAll } from './fetchAll'
 import { supabase, type Profile } from './supabase'
-import { addDays, currentShift, fmtDate } from './time'
+import { loadRange, rankSupervisors, supervisorTotals } from './supervision'
+import { addDays, cairoParts, currentShift, fmtDate, workDayOf } from './time'
 
 /** The four parts every resolved chat falls into. The type is known only for chats a supervisor reviewed. */
 export const CHAT_PARTS = [
@@ -40,17 +41,33 @@ const loadReports = async (from: string, to: string) => {
   return { reports: [...r.data, ...live] as Report[], submitted: r.data.length, live: live.length }
 }
 
-export async function loadProductivity(from: string, to: string) {
+/** Supervision numbers, for the manager only (the same ones the Supervision page shows). */
+async function loadSupervision(from: string, to: string) {
+  const [range, spots, settings] = await Promise.all([
+    loadRange(from, to),
+    supabase.from('spot_checks').select('supervisor_id, sent_at, due_at, responded_at, counted_at').gte('sent_at', from).lte('sent_at', `${addDays(to, 1)}T06:00:00+02:00`),
+    supabase.from('app_settings').select('update_interval_minutes').single(),
+  ])
+  if (!range || spots.error) throw spots.error ?? new Error('Could not load the supervision numbers. Refresh the page to try again.')
+  return { range, spots: spots.data.filter((x) => { const d = workDayOf(x.sent_at); return d >= from && d <= to }), interval: settings.data?.update_interval_minutes ?? 60 }
+}
+
+export async function loadProductivity(from: string, to: string, manager: boolean) {
   const len = Math.round((Date.parse(to) - Date.parse(from)) / 864e5) + 1
   const pFrom = addDays(from, -len), pTo = addDays(from, -1)
-  const [now, before, hours, reviews] = await Promise.all([
+  const [now, before, hours, reviews, sessions, lessons, supervision] = await Promise.all([
     loadReports(from, to),
     pFrom >= FIRST_DAY ? loadReports(pFrom, pTo) : null,
     fetchAll((a, b) => supabase.rpc('productivity_hours', { p_from: from, p_to: to }).order('work_date').order('hour').range(a, b)),
     fetchAll((a, b) => supabase.rpc('productivity_reviews', { p_from: from, p_to: to }).order('work_date').order('shift').order('assistant_id').range(a, b)),
+    // From the start of the period on, so discussions already planned after it can be shown as coming up
+    supabase.from('discussion_sessions').select('id, supervisor_id, lesson_id, title, held_at, status, discussion_attendance(assistant_id, attended, participation, note)').gte('held_at', `${from}T00:00:00+02:00`).order('held_at').limit(1000),
+    supabase.from('lessons').select('id, title').gte('released_on', from).lte('released_on', to),
+    manager ? loadSupervision(from, to) : null,
   ])
-  if (hours.error || reviews.error) throw hours.error ?? reviews.error
-  return { from, to, ...now, before: before && { from: pFrom, to: pTo, reports: before.reports }, hours: hours.data as { work_date: string; hour: number; chats: number }[], reviews: reviews.data as Reviews[] }
+  const failed = hours.error ?? reviews.error ?? sessions.error ?? lessons.error
+  if (failed) throw failed
+  return { from, to, ...now, before: before && { from: pFrom, to: pTo, reports: before.reports }, hours: hours.data as { work_date: string; hour: number; chats: number }[], reviews: reviews.data as Reviews[], sessions: sessions.data as any[], lessons: lessons.data as { id: string; title: string }[], supervision }
 }
 export type ProductivityData = Awaited<ReturnType<typeof loadProductivity>>
 
@@ -129,7 +146,8 @@ export function analyse(d: ProductivityData, team: Profile[]) {
   }).filter((r) => r.shifts || r.p.active)
   const worked = rows.filter((r) => r.shifts > 0)
   const byName = (a: { p: Profile }, b: { p: Profile }) => a.p.full_name.localeCompare(b.p.full_name)
-  const topShifts = [...worked].sort((a, b) => b.shifts - a.shifts || b.resolved - a.resolved || byName(a, b)).slice(0, 5)
+  // Online assistants only, as the manager asked.
+  const topShifts = worked.filter((r) => r.p.category === 'online').sort((a, b) => b.shifts - a.shifts || b.resolved - a.resolved || byName(a, b)).slice(0, 5)
   const topResolved = [...worked].sort((a, b) => b.resolved - a.resolved || byName(a, b)).slice(0, 5)
 
   // ---- comparisons (average per shift, so a bigger team does not win just by size)
@@ -137,8 +155,38 @@ export function analyse(d: ProductivityData, team: Profile[]) {
   const compare = [
     { title: 'Shift', rows: [cmp('Morning', (r) => r.shift === 'morning', SHIFT_COLOR.morning), cmp('Night', (r) => r.shift === 'night', SHIFT_COLOR.night)] },
     { title: 'Team', rows: [cmp('Online', (r) => people[r.assistant_id]?.category === 'online', '#0891b2'), cmp('On-ground', (r) => people[r.assistant_id]?.category === 'on_ground', '#7c3aed')] },
-    { title: 'Discussion group', rows: team.filter((p) => p.role === 'supervisor').map((s) => cmp(s.full_name, (r) => people[r.assistant_id]?.discussion_supervisor_id === s.id, '#7c3aed')).filter((x) => x.shifts) },
   ].map((g) => ({ ...g, rows: g.rows.filter((x) => x.shifts) })).filter((g) => g.rows.length)
+
+  // ---- lesson discussions each supervisor runs with their own group
+  const nowIso = new Date().toISOString()
+  const dayOf = (iso: string) => cairoParts(new Date(iso)).date
+  const discussionOf = (ss: any[]) => {
+    const marks = ss.flatMap((s) => s.discussion_attendance as { attended: boolean; participation: number | null; note: string | null }[])
+    const here = marks.filter((m) => m.attended), rated = here.filter((m) => m.participation)
+    return { held: ss.length, invited: marks.length, attended: here.length, attendance: marks.length ? share(here.length, marks.length) : null,
+      participation: rated.length ? round1(sum(rated, (m) => m.participation!) / rated.length) : 0, feedback: here.filter((m) => m.note?.trim()).length }
+  }
+  const held = d.sessions.filter((s) => s.status !== 'scheduled' && dayOf(s.held_at) <= d.to)
+  const planned = d.sessions.filter((s) => s.status === 'scheduled')
+  const lessonIds = new Set(d.lessons.map((l) => l.id))
+  const supervisors = team.filter((p) => p.role === 'supervisor')
+  const discussions = {
+    ...discussionOf(held), lessons: d.lessons.length,
+    rows: supervisors.map((p) => {
+      const mine = held.filter((s) => s.supervisor_id === p.id)
+      const next = d.to >= running ? planned.find((s) => s.supervisor_id === p.id && s.held_at > nowIso) : undefined
+      // The time passed but the supervisor has not logged who attended
+      const late = planned.filter((s) => s.supervisor_id === p.id && s.held_at <= nowIso && dayOf(s.held_at) <= d.to)
+      return { p, group: assistants.filter((x) => x.active && x.discussion_supervisor_id === p.id).length, ...discussionOf(mine), next: next?.held_at as string | undefined, notLogged: late.length,
+        lessonsDone: new Set(mine.map((s) => s.lesson_id).filter((id) => lessonIds.has(id))).size }
+    }).filter((x) => x.held || x.notLogged || x.next || (x.p.active && x.group))
+      .sort((a, b) => b.held - a.held || (b.attendance ?? -1) - (a.attendance ?? -1) || b.participation - a.participation || byName(a, b)),
+  }
+
+  // ---- supervisors against each other (manager only)
+  const cur = currentShift(), sv = d.supervision
+  const ranking = !sv ? null : rankSupervisors(supervisors.map((p) => supervisorTotals(p, sv.range, sv.spots, people, sv.interval, (s) => s.work_date === cur.work_date && s.shift === cur.shift)))
+    .map((x) => ({ ...x, p: x.sup as Profile, perShift: Math.round(x.chats / x.shifts), updatesPct: x.updates + x.missed ? share(x.updates, x.updates + x.missed) : null, finalDue: x.shifts - x.running }))
 
   // ---- change against the same number of days before (per day, so an unfinished day can't distort it)
   const pDays = d.before ? new Set(d.before.reports.map((r) => r.work_date)).size : 0
@@ -161,8 +209,14 @@ export function analyse(d: ProductivityData, team: Profile[]) {
     if (peakHour && peakWindow) findings.push({ title: 'Peak hours', text: `Chats peak at ${hourRange(peakHour.hour)} (about ${peakHour.avg} a day). The strongest three hours are ${hourRange(peakWindow.hour, 3)}, with ${share(peakWindow.chats, hourTotal)}% of all chats.` })
     if (topResolved[0]) {
       const a = topResolved[0], b = topShifts[0], five = sum(topResolved, (x) => x.resolved)
-      findings.push({ title: 'People', text: `${a === b ? `${a.p.full_name} resolved the most chats (${a.resolved}) and worked the most shifts (${a.shifts}).` : `${a.p.full_name} resolved the most chats (${a.resolved}) and ${b.p.full_name} worked the most shifts (${b.shifts}).`}${worked.length > 5 ? ` The top five resolved ${share(five, total)}% of all chats.` : ''}` })
+      findings.push({ title: 'People', text: `${a.p.full_name} resolved the most chats (${a.resolved}).${b ? ` Among online assistants, ${b.p.full_name} worked the most shifts (${b.shifts}).` : ''}${worked.length > 5 ? ` The top five resolved ${share(five, total)}% of all chats.` : ''}` })
     }
+  }
+
+  if (total && discussions.held) findings.push({ title: 'Discussions', text: `Supervisors held ${discussions.held} lesson discussion${discussions.held > 1 ? 's' : ''}. ${discussions.attended} of ${discussions.invited} assistants attended (${discussions.attendance ?? 0}%)${discussions.participation ? `, with average participation of ${discussions.participation} out of 5` : ''}.` })
+  if (total && ranking?.[0]) {
+    const best = ranking[0], most = ranking.reduce((b, x) => (x.chats > b.chats ? x : b))
+    findings.push({ title: 'Supervisors', text: `${best.p.full_name} leads the supervisors with a score of ${best.score} out of 100. ${most.p.full_name} reviewed the most chats (${most.chats}).` })
   }
 
   // ---- what deserves attention
@@ -178,7 +232,15 @@ export function analyse(d: ProductivityData, team: Profile[]) {
   const weak = worked.filter((r) => r.quality && r.reviewed >= 5 && r.quality < 4)
   if (weak.length) actions.push({ title: 'Quality needs support', text: `Review scores are under 4 out of 5 for ${names(weak)}.` })
 
-  return { from: d.from, to: d.to, total, perShift, dayAvg, days, submitted: d.submitted, live: d.live, reports: d.reports, name, active: worked.length, reviewed, quality, mix, mixTotal, daily, weekdays, topWeekday, topDate,
+  const plain = (xs: { p: Profile }[]) => xs.map((x) => x.p.full_name).join(', ')
+  const noDisc = discussions.rows.filter((x) => !x.held && !x.next && !x.notLogged)
+  if (d.lessons.length && noDisc.length) actions.push({ title: 'Discussions missing', text: `No discussion held or planned in this period: ${plain(noDisc)}.` })
+  const unlogged = discussions.rows.filter((x) => x.notLogged)
+  if (unlogged.length) actions.push({ title: 'Discussions not logged', text: `The planned time passed and attendance is not recorded: ${plain(unlogged)}.` })
+  const lowCov = (ranking ?? []).filter((x) => x.coverage != null && x.coverage < 75)
+  if (lowCov.length) actions.push({ title: 'Low review coverage', text: `Reviewed less than 75% of the resolved chats on their shifts: ${lowCov.map((x) => `${x.p.full_name} (${x.coverage}%)`).join(', ')}.` })
+
+  return { discussions, ranking, from: d.from, to: d.to, total, perShift, dayAvg, days, submitted: d.submitted, live: d.live, reports: d.reports, name, active: worked.length, reviewed, quality, mix, mixTotal, daily, weekdays, topWeekday, topDate,
     hours, hourTotal, peakHour, peakWindow, heat, heatHours: HOURS, heatMax, rows, topShifts, topResolved, compare, change, findings, actions }
 }
 export type Analysis = ReturnType<typeof analyse>

@@ -1,6 +1,7 @@
 import jsPDF from 'jspdf'
 import autoTable from 'jspdf-autotable'
 import { CHAT_PARTS, SHIFT_COLOR, hourLabel, hourRange, share, type Analysis } from './productivity'
+import { coverageLabel } from './coverage'
 import { categoryLabel } from './ui'
 import { fmtDate, fmtDateTime } from './time'
 
@@ -126,7 +127,7 @@ export function buildProductivityPdf(a: Analysis) {
   }
 
   // ---- people
-  section('Top assistants', 'Who resolved the most chats, and who worked the most shifts.', 58)
+  section('Top assistants', 'Who resolved the most chats, and which online assistants worked the most shifts.', 58)
   const half = (CW - 10) / 2, top0 = y
   const board = (bx: number, title: string, color: string, rows: { name: string; value: number; note: string }[]) => {
     y = top0; sub(title, bx); y += 7
@@ -138,7 +139,7 @@ export function buildProductivityPdf(a: Analysis) {
     return y
   }
   const e1 = board(M, 'Most resolved chats', '#7c3aed', a.topResolved.map((r) => ({ name: r.p.full_name, value: r.resolved, note: `${r.avg} per shift, ${r.share}% of the team's chats` })))
-  const e2 = board(M + half + 10, 'Most shifts', '#059669', a.topShifts.map((r) => ({ name: r.p.full_name, value: r.shifts, note: `${r.morning} morning, ${r.night} night` })))
+  const e2 = !a.topShifts.length ? top0 : board(M + half + 10, 'Most shifts (online assistants)', '#059669', a.topShifts.map((r) => ({ name: r.p.full_name, value: r.shifts, note: `${r.morning} morning, ${r.night} night` })))
   y = Math.max(e1, e2) + 6
 
   const lines = a.compare.reduce((t, g) => t + g.rows.length, 0)
@@ -153,6 +154,25 @@ export function buildProductivityPdf(a: Analysis) {
     y += 3
   }
   y += 5
+
+  // ---- supervisors
+  const TABLE = {
+    margin: { left: M, right: M, top: 20, bottom: 18 }, theme: 'plain' as const, styles: { fontSize: 8, cellPadding: 1.7, textColor: INK, halign: 'right' as const }, columnStyles: { 0: { halign: 'left' as const, fontStyle: 'bold' as const } },
+    headStyles: { fillColor: BRAND, textColor: '#ffffff', fontStyle: 'bold' as const }, alternateRowStyles: { fillColor: SOFT }, didParseCell: (c: any) => { if (c.section === 'head' && c.column.index === 0) c.cell.styles.halign = 'left' },
+  }
+  const disc = a.discussions
+  if (disc.rows.length) {
+    section('Lesson discussions', `${disc.held} held${disc.attendance == null ? '' : `, ${disc.attendance}% attendance`}${disc.participation ? `, participation ${disc.participation} out of 5` : ''}.`, 14 + disc.rows.length * 7)
+    autoTable(doc, { ...TABLE, startY: y, head: [['Supervisor', 'Group', 'Held', 'Attended', 'Attendance', 'Participation', 'Feedback', 'Next discussion']],
+      body: disc.rows.map((r) => [r.p.full_name, r.group, r.held, r.held ? `${r.attended} of ${r.invited}` : '-', r.attendance == null ? '-' : `${r.attendance}%`, r.participation ? `${r.participation} / 5` : '-', r.held ? `${r.feedback} of ${r.attended}` : '-', r.next ? fmtDateTime(r.next) : r.notLogged ? 'Not logged yet' : '-']) })
+    y = (doc as any).lastAutoTable.finalY + 12
+  }
+  if (a.ranking?.length) {
+    section('Supervisors', 'Their work on shift. The same numbers and score as the Supervision page.', 14 + a.ranking.length * 7)
+    autoTable(doc, { ...TABLE, startY: y, head: [['Supervisor', 'Score', 'Shifts', 'Reviewed', 'Per shift', 'Coverage', 'Updates sent', 'Avg late', 'Final reports']],
+      body: a.ranking.map((r) => [r.p.full_name, `${r.score}/100`, r.shifts, num(r.chats), r.perShift, r.coverage == null ? '-' : coverageLabel(r.coverage), r.updatesPct == null ? '-' : `${r.updatesPct}%`, `${r.avgLate} min`, `${r.final}/${r.finalDue}`]) })
+    y = (doc as any).lastAutoTable.finalY + 12
+  }
 
   section('What to look at next', 'Points that came out of the numbers above.', Math.max(12, a.actions.length * 12))
   if (a.actions.length) points(a.actions); else { text('Nothing needs attention in this period.', M, y, { size: 9.5 }); y += 8 }
@@ -176,6 +196,7 @@ export function buildProductivityPdf(a: Analysis) {
     `Averages per day leave out the current work day while it is still growing. This report averages ${a.days.length} day${a.days.length > 1 ? 's' : ''}.`,
     'The hour is when the assistant marked the chat resolved, not when the student wrote. Numbers of 8 or more typed at once are left out of the hours.',
     'Quality is the average of accuracy, clarity and tone in the supervisor reviews, out of 5.',
+    'Discussion attendance and participation are what the supervisor logged after each discussion.',
   ]
   need(8 + notes.length * 5); sub('How the numbers are counted'); y += 5.5
   doc.setFontSize(8)

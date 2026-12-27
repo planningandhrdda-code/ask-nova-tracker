@@ -1,24 +1,27 @@
 import { useState, type ReactNode } from 'react'
 import { Bar, BarChart, CartesianGrid, Cell, LabelList, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
-import { ArrowDown, ArrowUp, CalendarDays, CalendarRange, ChartColumn, Clock, Crown, FileDown, FileSpreadsheet, Flame, Gauge, Lightbulb, MessageCircleQuestion, MessagesSquare, Minus, Scale, Star, Target, Trophy, Users, Zap } from 'lucide-react'
+import { ArrowDown, ArrowUp, CalendarDays, CalendarRange, ChartColumn, Clock, Crown, FileDown, FileSpreadsheet, Flame, Gauge, GraduationCap, Lightbulb, MessageCircleQuestion, MessagesSquare, Minus, ShieldCheck, Star, Target, Trophy, Users, Zap } from 'lucide-react'
+import { useAuth } from '../../lib/auth'
 import { useLoad, useTeam } from '../../lib/hooks'
-import { Empty, ErrorBox, Loading, categoryLabel } from '../../lib/ui'
-import { addDays, fmtDate, monthStart, todayCairo, weekStart } from '../../lib/time'
+import { coverageLabel, coverageTone } from '../../lib/coverage'
+import { Badge, Empty, ErrorBox, Loading, categoryLabel } from '../../lib/ui'
+import { addDays, fmtDate, fmtDateTime, monthStart, todayCairo, weekStart } from '../../lib/time'
 import { exportExcel } from '../../lib/export'
-import { Face, Hero, IconTile, Panel, StatTile, heroBtn, heroBtnGhost, type Hue } from '../../lib/visual'
+import { Face, Hero, IconTile, Panel, Ring, StatTile, heroBtn, heroBtnGhost, type Hue } from '../../lib/visual'
 import { CHAT_PARTS, SHIFT_COLOR, analyse, hourLabel, hourRange, loadProductivity, share, type Analysis, type Mix } from '../../lib/productivity'
 
-const SECTIONS = [['story', 'Highlights'], ['types', 'Chat types'], ['time', 'Days & hours'], ['top', 'Top assistants'], ['compare', 'Comparison'], ['team', 'All assistants']] as const
+const SECTIONS = [['story', 'Highlights'], ['types', 'Chat types'], ['time', 'Days & hours'], ['top', 'Top assistants'], ['team', 'All assistants'], ['compare', 'Comparison'], ['discussions', 'Discussions'], ['supervisors', 'Supervisors']] as const
 type SortKey = 'resolved' | 'avg' | 'shifts' | 'notReviewed' | 'quality' | 'name'
 
 export default function Analytics() {
   const team = useTeam()
+  const manager = useAuth().profile?.role === 'manager'
   const today = todayCairo()
   const [from, setFrom] = useState(monthStart(today))
   const [to, setTo] = useState(today)
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState<string | null>(null)
-  const { data, loading, error } = useLoad(() => loadProductivity(from, to), [from, to])
+  const { data, loading, error } = useLoad(() => loadProductivity(from, to, manager), [from, to, manager])
 
   const presets: [string, string, string][] = [
     ['Today', today, today], ['This week', weekStart(today), today], ['This month', monthStart(today), today],
@@ -60,7 +63,7 @@ function Report({ a }: { a: Analysis }) {
   const cell = picked && a.heat[picked.d].days ? picked : null
   return (
     <>
-      <nav aria-label="Sections" className="mb-6 flex flex-wrap gap-2">{SECTIONS.map(([id, l]) =>
+      <nav aria-label="Sections" className="mb-6 flex flex-wrap gap-2">{SECTIONS.filter(([id]) => id !== 'supervisors' || a.ranking?.length).map(([id, l]) =>
         <button key={id} className="rounded-full bg-white px-3 py-1.5 text-xs font-semibold text-slate-600 ring-1 ring-slate-200 hover:text-brand-700 hover:ring-brand-200" onClick={() => document.getElementById(`p-${id}`)?.scrollIntoView({ behavior: 'smooth' })}>{l}</button>)}</nav>
 
       <Section id="story" title="Highlights" text="The period in one look.">
@@ -75,7 +78,7 @@ function Report({ a }: { a: Analysis }) {
           {a.days.length === 1 && a.topDate && <Highlight icon={CalendarRange} bg="from-orange-700 to-rose-600" label="Day" value={fmtDate(a.topDate.date)} text={`${a.topDate.total} chats`} />}
           {a.peakHour && <Highlight icon={Flame} bg="from-fuchsia-700 to-violet-700" label="Peak hour" value={hourRange(a.peakHour.hour)} text={`about ${a.peakHour.avg} chats a day`} />}
           {a.topResolved[0] && <Highlight icon={Crown} bg="from-indigo-700 to-violet-600" label="Most resolved" value={a.topResolved[0].p.full_name} text={`${a.topResolved[0].resolved} chats`} />}
-          {a.topShifts[0] && <Highlight icon={Zap} bg="from-emerald-700 to-cyan-800" label="Most shifts" value={a.topShifts[0].p.full_name} text={`${a.topShifts[0].shifts} shifts`} />}
+          {a.topShifts[0] && <Highlight icon={Zap} bg="from-emerald-700 to-cyan-800" label="Most shifts (online)" value={a.topShifts[0].p.full_name} text={`${a.topShifts[0].shifts} shifts`} />}
         </div>
       </Section>
 
@@ -129,17 +132,19 @@ function Report({ a }: { a: Analysis }) {
         </div>
       </Section>
 
-      <Section id="top" title="Top assistants" text="Who worked the most, and who resolved the most.">
+      <Section id="top" title="Top assistants" text="Who resolved the most, and which online assistants worked the most shifts.">
         <div className="grid gap-4 lg:grid-cols-2">
           <Board icon={Trophy} hue="violet" title="Most resolved chats" bar="bg-violet-600" rows={a.topResolved.map((r) => ({ id: r.p.id, name: r.p.full_name, value: r.resolved, text: `${r.avg} per shift · ${r.share}% of the team's chats` }))} />
-          <Board icon={CalendarDays} hue="emerald" title="Most shifts" bar="bg-emerald-600" rows={a.topShifts.map((r) => ({ id: r.p.id, name: r.p.full_name, value: r.shifts, text: `${r.morning} morning · ${r.night} night` }))} />
+          <Board icon={CalendarDays} hue="emerald" title="Most shifts (online assistants)" bar="bg-emerald-600" rows={a.topShifts.map((r) => ({ id: r.p.id, name: r.p.full_name, value: r.shifts, text: `${r.morning} morning · ${r.night} night` }))} />
         </div>
       </Section>
 
+      <Section id="team" title="All assistants"><Assistants a={a} /></Section>
+
       <Section id="compare" title="Comparison" text="Average resolved chats per shift, so a bigger team doesn't win by size.">
-        <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">{a.compare.map((g) => {
+        <div className="grid gap-4 md:grid-cols-2">{a.compare.map((g) => {
           const max = Math.max(...g.rows.map((r) => r.perShift), 1)
-          return <Panel key={g.title} icon={g.title === 'Shift' ? Clock : g.title === 'Team' ? Users : Scale} hue={g.title === 'Shift' ? 'amber' : g.title === 'Team' ? 'sky' : 'violet'} title={g.title}>
+          return <Panel key={g.title} icon={g.title === 'Shift' ? Clock : Users} hue={g.title === 'Shift' ? 'amber' : 'sky'} title={g.title}>
             <ul className="space-y-3">{g.rows.map((r) => <li key={r.name} className="text-sm">
               <div className="flex items-baseline justify-between gap-2"><span className="min-w-0 truncate font-medium text-slate-700">{r.name}</span><b className="text-lg text-slate-900">{r.perShift}</b></div>
               <div className="mt-1 h-2.5 overflow-hidden rounded-full bg-slate-100"><div className="h-full rounded-full" style={{ width: `${(r.perShift / max) * 100}%`, background: r.color }} /></div>
@@ -148,7 +153,9 @@ function Report({ a }: { a: Analysis }) {
         })}</div>
       </Section>
 
-      <Section id="team" title="All assistants"><Assistants a={a} /></Section>
+      <Section id="discussions" title="Lesson discussions" text="The discussions each supervisor held with their own group, and how the assistants took part."><Discussions a={a} /></Section>
+
+      {a.ranking && a.ranking.length > 0 && <Section id="supervisors" title="Supervisors" text="Their work on shift: reviewing chats, sending updates and being on time. The same numbers and score as the Supervision page. Only you see this section."><SupervisorTable rows={a.ranking} /></Section>}
 
       <div className="grid gap-4 lg:grid-cols-2">
         <Panel icon={ChartColumn} hue="violet" title="What the numbers say"><Points items={a.findings} /></Panel>
@@ -197,6 +204,7 @@ function heatColor(x: number) {
 }
 
 function Board({ icon, hue, title, rows, bar }: { icon: any; hue: Hue; title: string; bar: string; rows: { id: string; name: string; value: number; text: string }[] }) {
+  if (!rows.length) return <Panel icon={icon} hue={hue} title={title}><Empty>No online assistants worked in this period.</Empty></Panel>
   return <Panel icon={icon} hue={hue} title={title}>
     <ol className="space-y-3">{rows.map((r, i) => <li key={r.id} className="flex items-center gap-3">
       <span className="w-7 shrink-0 text-center text-xl font-bold text-slate-400">{['🥇', '🥈', '🥉'][i] ?? i + 1}</span>
@@ -208,6 +216,62 @@ function Board({ icon, hue, title, rows, bar }: { icon: any; hue: Hue; title: st
       </div></li>)}</ol>
   </Panel>
 }
+
+function Discussions({ a }: { a: Analysis }) {
+  const d = a.discussions
+  if (!d.rows.length) return <Empty>No supervisor has a discussion group.</Empty>
+  return <>
+    <div className="mb-3 grid grid-cols-2 gap-3 lg:grid-cols-4">
+      <StatTile icon={GraduationCap} hue="violet" label="Discussions held" value={d.held} hint={d.lessons ? `${d.lessons} lesson${d.lessons > 1 ? 's' : ''} released` : 'no lesson released in this period'} />
+      <StatTile icon={Users} hue="emerald" label="Attendance" value={d.attendance == null ? '—' : `${d.attendance}%`} hint={`${d.attended} of ${d.invited} attended`} />
+      <StatTile icon={Star} hue="amber" label="Participation" value={d.participation ? <>{d.participation}<span className="text-base font-semibold text-slate-500"> / 5</span></> : '—'} hint="rated by the supervisor" />
+      <StatTile icon={MessagesSquare} hue="sky" label="Feedback written" value={d.feedback} hint={`for ${d.attended} who attended`} />
+    </div>
+    <ul className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">{d.rows.map((r) => (
+      <li key={r.p.id} className="min-w-0 rounded-3xl bg-white p-4 shadow-sm ring-1 ring-slate-200">
+        <div className="flex items-center gap-3"><Face name={r.p.full_name} />
+          <div className="min-w-0 flex-1"><div className="truncate font-semibold text-slate-800">{r.p.full_name}</div><div className="text-xs text-slate-500">{r.group} in the group</div></div>
+          {r.notLogged ? <Badge tone="amber">Not logged yet</Badge> : r.held ? <Badge tone="green">{r.held} held</Badge> : r.next ? <Badge tone="blue">Planned</Badge> : <Badge tone="red">None yet</Badge>}</div>
+        {r.held > 0 && <div className="mt-3 flex items-center gap-4">
+          <Ring value={r.attendance ?? 0} size={68} label={r.attendance == null ? '—' : `${r.attendance}%`} tone={coverageTone(r.attendance)} />
+          <dl className="min-w-0 flex-1 space-y-1 text-sm">{([['Attended', `${r.attended} of ${r.invited}`], ['Participation', r.participation ? `${r.participation} / 5` : '—'], ['Feedback written', `${r.feedback} of ${r.attended}`], ...(d.lessons ? [['Lessons covered', `${r.lessonsDone} of ${d.lessons}`]] : [])] as [string, string][]).map(([k, v]) => (
+            <div key={k} className="flex justify-between gap-2"><dt className="text-slate-500">{k}</dt><dd className="font-semibold text-slate-900">{v}</dd></div>))}</dl></div>}
+        {r.next && <p className="mt-3 rounded-xl bg-sky-50 px-3 py-2 text-xs text-sky-900">Next discussion: <b>{fmtDateTime(r.next)}</b></p>}
+        {!r.held && !r.next && <p className="mt-3 text-sm text-slate-500">{r.notLogged ? 'The planned time passed, but attendance is not recorded.' : 'No discussion held or planned in this period.'}</p>}
+      </li>))}</ul>
+  </>
+}
+
+type Ranked = NonNullable<Analysis['ranking']>
+/** Supervisors side by side. The best value of each measure is marked. */
+function SupervisorTable({ rows }: { rows: Ranked }) {
+  const COLS = SUPERVISOR_COLS
+  const best = COLS.map((c) => { const v = rows.map(c.rate).filter((x): x is number => x != null); const m = Math.max(...v); return v.length > 1 && v.some((x) => x < m) ? m : null })
+  const cols = 'xl:!grid xl:grid-cols-[minmax(0,2fr)_repeat(8,minmax(0,1fr))] xl:items-center xl:gap-3'
+  return <div className="rounded-3xl bg-white p-4 shadow-sm ring-1 ring-slate-200 sm:p-5">
+    <div className="mb-3 flex items-center gap-3 font-semibold text-slate-800"><IconTile icon={ShieldCheck} hue="emerald" /> Supervisors side by side</div>
+    <div className={`hidden border-b border-slate-200 px-3 pb-2 text-xs font-semibold text-slate-500 ${cols}`} aria-hidden><span>Supervisor</span>{COLS.map((c) => <span key={c.label} title={c.hint}>{c.label}</span>)}</div>
+    <ol className="grid gap-3 md:grid-cols-2 xl:block">{rows.map((r, i) => <li key={r.p.id} className={`min-w-0 rounded-2xl p-3 max-xl:ring-1 max-xl:ring-slate-200 xl:rounded-none xl:border-b xl:border-slate-100 xl:py-4 ${cols}`}>
+      <div className="flex min-w-0 items-center gap-3"><span className="w-6 shrink-0 text-center text-lg font-bold text-slate-400">{['🥇', '🥈', '🥉'][i] ?? i + 1}</span><Face name={r.p.full_name} /><span className="min-w-0 truncate font-semibold text-slate-800">{r.p.full_name}</span></div>
+      <div className="max-xl:mt-3 max-xl:grid max-xl:grid-cols-4 max-xl:gap-2 xl:contents">{COLS.map((c, k) => {
+        const top = best[k] != null && c.rate(r) === best[k]
+        return <div key={c.label} title={c.hint} className={`min-w-0 max-xl:rounded-xl max-xl:px-1 max-xl:py-2 max-xl:text-center ${top ? 'max-xl:bg-emerald-50' : 'max-xl:bg-slate-50'}`}>
+          <b className={`inline-flex items-center gap-1 ${c.bad?.(r) ? 'text-rose-700' : top ? 'text-emerald-700' : 'text-slate-900'}`}>{c.show(r)}{top && <Crown size={13} aria-label="Best" />}</b><span className="block text-[11px] leading-tight text-slate-500 xl:hidden">{c.label}</span></div>
+      })}</div>
+    </li>)}</ol>
+    <p className="mt-3 text-xs text-slate-500"><Crown size={13} className="mr-1 inline text-emerald-700" /> marks the best in each measure. Score is out of 100; a supervisor with few shifts can still score high.</p>
+  </div>
+}
+const SUPERVISOR_COLS: { label: string; hint: string; show: (r: Ranked[number]) => ReactNode; rate: (r: Ranked[number]) => number | null; bad?: (r: Ranked[number]) => boolean }[] = [
+  { label: 'Score', hint: 'Ranking score out of 100, explained on the Supervision page', show: (r) => r.score, rate: (r) => r.score },
+  { label: 'Shifts', hint: 'Shifts the supervisor checked in to', show: (r) => r.shifts, rate: (r) => r.shifts },
+  { label: 'Reviewed', hint: 'Chats reviewed in total', show: (r) => r.chats.toLocaleString('en-US'), rate: (r) => r.chats },
+  { label: 'Per shift', hint: 'Chats reviewed per shift', show: (r) => r.perShift, rate: (r) => r.perShift },
+  { label: 'Coverage', hint: 'Chats reviewed ÷ chats resolved on their shifts', show: (r) => coverageLabel(r.coverage), rate: (r) => r.coverage, bad: (r) => r.coverage != null && r.coverage < 75 },
+  { label: 'Updates', hint: 'Hourly updates sent out of the ones expected', show: (r) => (r.updatesPct == null ? '—' : `${r.updatesPct}%`), rate: (r) => r.updatesPct },
+  { label: 'Avg late', hint: 'Average minutes late at check-in', show: (r) => `${r.avgLate} min`, rate: (r) => -r.avgLate, bad: (r) => r.avgLate > 15 },
+  { label: 'Reports', hint: 'Final reports sent out of the shifts that ended', show: (r) => `${r.final}/${r.finalDue}`, rate: (r) => (r.finalDue ? r.final / r.finalDue : null), bad: (r) => r.final < r.finalDue },
+]
 
 function Assistants({ a }: { a: Analysis }) {
   const [sort, setSort] = useState<SortKey>('resolved')
@@ -255,6 +319,8 @@ function excel(a: Analysis) {
       { Item: 'Period', Value: `${a.from} to ${a.to}` }, { Item: 'Resolved chats', Value: a.total }, { Item: 'Average per day', Value: a.dayAvg }, { Item: 'Average per shift', Value: a.perShift },
       ...CHAT_PARTS.map((t) => ({ Item: t.label, Value: a.mix[t.key] })), { Item: 'Review quality (1-5)', Value: a.quality || '' }, { Item: 'Busiest day of the week', Value: a.topWeekday?.name ?? '' }, { Item: 'Peak hour', Value: a.peakHour ? hourRange(a.peakHour.hour) : '' }] },
     { name: 'Assistants', rows: [...a.rows].sort((x, y) => y.resolved - x.resolved).map((r) => ({ Assistant: r.p.full_name, Category: categoryLabel(r.p.category), Group: r.group, Shifts: r.shifts, Morning: r.morning, Night: r.night, 'Resolved chats': r.resolved, 'Avg resolved/shift': r.avg, Target: r.p.daily_resolved_target ?? '', ...mixCols(r.mix), 'Quality (1-5)': r.quality || '' })) },
+    { name: 'Discussions', rows: a.discussions.rows.map((r) => ({ Supervisor: r.p.full_name, 'In the group': r.group, 'Discussions held': r.held, Invited: r.invited, Attended: r.attended, 'Attendance %': r.attendance ?? '', 'Participation (1-5)': r.participation || '', 'Feedback written': r.feedback, 'Lessons covered': r.lessonsDone, 'Next discussion': r.next ? fmtDateTime(r.next) : '' })) },
+    ...(a.ranking?.length ? [{ name: 'Supervisors', rows: a.ranking.map((r) => ({ Supervisor: r.p.full_name, 'Score (100)': r.score, Shifts: r.shifts, 'Chats reviewed': r.chats, 'Reviewed per shift': r.perShift, 'Coverage %': r.coverage ?? '', 'Updates sent': r.updates, 'Updates missed': r.missed, 'Avg late check-in (min)': r.avgLate, 'Final reports': r.final, 'Spot checks': r.spots, 'Answered on time': r.spotsOnTime })) }] : []),
     { name: 'Days of the week', rows: a.weekdays.map((w) => ({ Day: w.name, 'Days counted': w.days, 'Average chats': w.avg })) },
     { name: 'Hours', rows: a.hours.map((h) => ({ Hour: hourRange(h.hour), Chats: h.chats, 'Average per day': h.avg })) },
     { name: 'Daily', rows: a.daily.map((d) => ({ Date: d.date, Morning: d.Morning, Night: d.Night, Total: d.total })) },
