@@ -4,19 +4,24 @@ import { supabase, type Profile } from './supabase'
 /** One agent row from Ednuva's Support Chat KPIs export. */
 export interface AgentRow { agent_name: string; resolved: number; responded: number; avg_rating: number | null; avg_first_response: string | null }
 
-const num = (v: unknown) => { const n = Number(String(v ?? '').replace(/[^\d.]/g, '')); return Number.isFinite(n) ? n : 0 }
+const num = (v: unknown) => { const n = Number(String(v ?? '').replace(/[^\d.]/g, '')); return Number.isFinite(n) ? Math.round(n) : 0 }
 const rating = (v: unknown) => { const n = parseFloat(String(v ?? '').replace(/[^\d.]/g, '')); return n >= 1 && n <= 5 ? Math.round(n * 100) / 100 : null }
 
-/** Turn a grid of cells (from Excel or pasted text) into agent rows. Finds the header row by its words. */
+/** Turn a grid of cells (from Excel or pasted text) into agent rows. Finds the header row by its words.
+ *  Ednuva has two layouts: Agent / Resolved / Responded / rating…, and Name / Responded Chats / Student Rating.
+ *  The second has no resolved count, so its responded count is used for both. */
 export function parseGrid(grid: unknown[][]): AgentRow[] {
   const norm = (x: unknown) => String(x ?? '').trim().toLowerCase()
-  let h = grid.findIndex((r) => r.some((c) => /resolved/.test(norm(c))) && r.some((c) => /agent|name|assistant/.test(norm(c))))
+  const h = grid.findIndex((r) => r.some((c) => /resolved|responded/.test(norm(c))) && r.some((c) => /agent|name|assistant/.test(norm(c))))
   let col = { agent: 0, resolved: 1, responded: 2, rating: 3, first: 4 }
   if (h >= 0) {
     const r = grid[h].map(norm)
-    const find = (re: RegExp, fb: number) => { const i = r.findIndex((c) => re.test(c)); return i >= 0 ? i : fb }
-    col = { agent: find(/agent|name|assistant/, 0), resolved: find(/resolved/, 1), responded: find(/responded/, 2), rating: find(/rating/, 3), first: find(/first/, -1) }
+    const find = (re: RegExp) => r.findIndex((c) => re.test(c))
+    const resolved = find(/resolved/), responded = find(/responded/)
+    col = { agent: find(/agent|name|assistant/), resolved: resolved >= 0 ? resolved : responded, responded: responded >= 0 ? responded : resolved, rating: find(/rating/), first: find(/first/) }
   }
+  // Pasted without the header: three columns are Name / Responded Chats / Student Rating
+  else if (grid.every((r) => r.length <= 3)) col = { agent: 0, resolved: 1, responded: 1, rating: 2, first: -1 }
   const out: AgentRow[] = []
   for (const r of grid.slice(h + 1)) {
     const name = String(r[col.agent] ?? '').trim()
@@ -29,13 +34,15 @@ export function parseGrid(grid: unknown[][]): AgentRow[] {
   return out
 }
 
-/** Report details Ednuva writes above the table: From, To, Total chats received / responded. */
+/** Report details Ednuva writes above the table: From, To (or one "2026-12-13 to 2026-12-16" line), Total chats received / responded. */
 export interface Meta { from?: string; to?: string; received?: number; responded?: number }
 export function parseMeta(grid: unknown[][]): Meta {
   const m: Meta = {}
   for (const r of grid.slice(0, 15)) {
     const k = String(r[0] ?? '').trim().toLowerCase(), v = String(r[1] ?? '').trim()
-    if (k === 'from' && /^\d{4}-\d{2}-\d{2}$/.test(v)) m.from = v
+    const range = k.match(/^(\d{4}-\d{2}-\d{2}) to (\d{4}-\d{2}-\d{2})$/)
+    if (range) { m.from = range[1]; m.to = range[2] }
+    else if (k === 'from' && /^\d{4}-\d{2}-\d{2}$/.test(v)) m.from = v
     else if (k === 'to' && /^\d{4}-\d{2}-\d{2}$/.test(v)) m.to = v
     else if (k.startsWith('total chats received')) m.received = num(v)
     else if (k.startsWith('total chats responded')) m.responded = num(v)
