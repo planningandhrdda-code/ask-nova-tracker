@@ -1,4 +1,4 @@
-import { Component, Suspense, useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useState } from 'react'
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import {
   LayoutDashboard, CalendarDays, ClipboardList, AlertTriangle, Users, BarChart3, ShieldCheck, BookOpen,
@@ -10,10 +10,7 @@ import { usePending } from '../lib/pending'
 import { useShiftChatAlerts } from '../lib/shiftChat'
 import { supabase } from '../lib/supabase'
 import { PushBanner } from './PushCard'
-import { Loading } from '../lib/ui'
 import { turnPushOff } from '../lib/push'
-import { hardRefresh } from '../lib/refresh'
-import { useWorking } from '../lib/hooks'
 
 type Tab = { to: string; label: string }
 type Item = { to: string; label: string; icon: any; group?: Tab[] }
@@ -89,7 +86,6 @@ export default function Layout() {
   }, [profile])
 
   const newVersion = useNewVersion()
-  const working = useWorking()
   const [refreshing, setRefreshing] = useState(false)
   const pending = usePending(profile?.role === 'manager')
   const chat = useShiftChatAlerts(profile && profile.role !== 'trainee' ? { id: profile.id, role: profile.role } : null, loc.pathname === '/shift-chat')
@@ -160,13 +156,12 @@ export default function Layout() {
             </div>
           </div>
         )}
-        {working && <div className="print:hidden pointer-events-none fixed inset-x-0 top-0 z-50 h-0.5 overflow-hidden bg-brand-100"><div className="h-full w-1/3 bg-brand-600 animate-[slide_1s_ease-in-out_infinite]" /></div>}
-        <main className="p-4 lg:p-8 max-w-7xl" inert={working}>
+        <main className="p-4 lg:p-8 max-w-7xl">
           {group && <div className="print:hidden mb-5 flex flex-wrap gap-1 rounded-xl bg-slate-100 p-1 w-fit max-w-full">
             {group.map((t) => { const n = ({ '/incidents': pending.incidents, '/requests': pending.schedule + pending.corrections, '/help-requests': pending.help } as Record<string, number>)[t.to] ?? 0
               return <NavLink key={t.to} to={t.to} className={({ isActive }) => `rounded-lg px-4 py-1.5 text-sm font-semibold transition ${isActive ? 'bg-white shadow text-brand-700' : 'text-slate-500 hover:text-slate-800'}`}>{t.label}{n > 0 && <span className="ml-1.5 rounded-full bg-rose-600 px-1.5 text-[11px] font-bold text-white">{n}</span>}</NavLink> })}
           </div>}
-          <PageProblem key={loc.pathname}><Suspense fallback={<Loading />}><Outlet /></Suspense></PageProblem>
+          <Outlet />
         </main>
         {profile.role !== 'manager' && profile.role !== 'trainee' && loc.pathname !== '/shift-chat' && (
           <NavLink to="/help" className="print:hidden fixed bottom-5 right-5 z-30 flex items-center gap-2 rounded-full bg-brand-600 px-4 py-3 text-sm font-semibold text-white shadow-lg hover:bg-brand-700">
@@ -179,6 +174,15 @@ export default function Layout() {
 }
 
 declare const __BUILD_ID__: string
+
+// A plain reload on iPhone (Safari / Home Screen app) can load the same cached page again,
+// so the "new version" banner never goes away. Open the app at a new address (?v=…)
+// that no cache has seen. No waiting on anything first: on iPhone some of those calls never finish.
+export function hardRefresh(build?: string) {
+  const base = import.meta.env.BASE_URL
+  try { if ('caches' in window) caches.keys().then((ks) => ks.forEach((k) => caches.delete(k))).catch(() => {}) } catch { /* not available */ }
+  window.location.replace(`${window.location.origin}${base}?v=${build ?? 'x'}-${Date.now()}${window.location.hash}`)
+}
 
 // Tells people to refresh when a newer version has been published, so nobody keeps using an old copy from the browser cache.
 // Checked every 3 minutes and whenever the app comes back to the screen (e.g. after switching apps).
@@ -195,17 +199,4 @@ function useNewVersion() {
     return () => { clearInterval(t); document.removeEventListener('visibilitychange', onFocus) }
   }, [])
   return stale
-}
-
-// A page that can't be opened (no connection, or its file is gone after a new version) shows a way out instead of a blank screen.
-class PageProblem extends Component<{ children: ReactNode }, { failed: boolean }> {
-  state = { failed: false }
-  static getDerivedStateFromError() { return { failed: true } }
-  render() {
-    if (!this.state.failed) return this.props.children
-    return <div className="py-10 text-center text-slate-500">
-      <p>This page could not be opened. Check your internet connection and try again.</p>
-      <button className="btn-primary mt-4" onClick={() => hardRefresh()}>Reload</button>
-    </div>
-  }
 }

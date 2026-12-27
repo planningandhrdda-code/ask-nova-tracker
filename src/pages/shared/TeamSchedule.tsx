@@ -5,7 +5,8 @@ import { useAuth } from '../../lib/auth'
 import { byId, useLoad, useTeam } from '../../lib/hooks'
 import { Badge, Card, Loading, PageHeader, Success, categoryLabel } from '../../lib/ui'
 import { WEEK_DAYS, addDays, fmtDate, todayCairo, weekDates, weekStart, nightEndLabel, nightRule, capFor, isFriday } from '../../lib/time'
-import { loadPart } from '../../lib/lazy'
+import jsPDF from 'jspdf'
+import autoTable from 'jspdf-autotable'
 
 const cellStyle: Record<string, string> = { morning: 'bg-amber-100 text-amber-800', night: 'bg-sky-100 text-sky-800', off: 'bg-slate-100 text-slate-500' }
 
@@ -27,7 +28,7 @@ export default function TeamSchedule() {
       supabase.from('low_shift_requests').select('user_id, status, shifts, reason').eq('week_start', dates[0]),
     ])
     return { low: (lw.data ?? []) as any[], entries: e.data ?? [], min: s.data?.min_per_shift ?? 3, capOf: (d: string) => capFor(s.data, d) as Record<string, number> }
-  }, [start], { cache: 'team-schedule' })
+  }, [start])
 
   if (loading || team.loading || !data) return <Loading />
   const assistants = (team.data ?? []).filter((p) => p.role === 'assistant' && p.active)
@@ -248,10 +249,7 @@ export function ShiftPlaces({ dates, capOf, entries: all, officeTotal = 0 }: { d
 }
 
 // Weekly schedule as a tidy one-page PDF: one column per day, names grouped by shift.
-export async function exportSchedulePdf(dates: string[], entries: any[], team: any[], subtitle: string) {
-  const libs = await loadPart(() => Promise.all([import('jspdf'), import('jspdf-autotable')]))
-  if (!libs) return
-  const [{ default: jsPDF }, { default: autoTable }] = libs
+export function exportSchedulePdf(dates: string[], entries: any[], team: any[], subtitle: string) {
   const byId: Record<string, any> = Object.fromEntries(team.map((p) => [p.id, p]))
   const at = (d: string) => entries.filter((x) => x.work_date === d && byId[x.user_id])
   const names = (xs: any[]) => xs.map((x) => byId[x.user_id].full_name + (x.approved ? '' : ' *')).sort()

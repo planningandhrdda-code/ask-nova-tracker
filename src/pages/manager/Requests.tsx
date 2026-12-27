@@ -21,7 +21,7 @@ export default function Requests() {
     const ent = weeks.length ? (await supabase.from('schedule_entries').select('user_id, work_date, shift, end_time').in('user_id', [...new Set(low.map((x: any) => x.user_id))])
       .gte('work_date', weeks[0]).lte('work_date', addDays(weeks[weeks.length - 1], 6))).data ?? [] : []
     return { sched: s.data ?? [], corr: c.data ?? [], low, ent }
-  }, [], { cache: 'requests' })
+  })
   if (loading || !data) return <Loading />
 
   async function decideSchedule(r: any, ok: boolean) {

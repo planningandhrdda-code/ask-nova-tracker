@@ -16,7 +16,7 @@ export default function ManagerDashboard() {
   const cur = currentShift()
   const live = shiftLive()
   const [details, setDetails] = useState<string | null>(null)
-  const { data, busy, reload } = useLoad(async () => {
+  const { data, loading, reload } = useLoad(async () => {
     const [sched, att, reps, sups, inc, settings, liveCounts, asg, chat, chatReads] = await Promise.all([
       supabase.from('schedule_entries').select('*').eq('work_date', cur.work_date).neq('shift', 'off'),
       supabase.from('attendance').select('*').eq('work_date', cur.work_date),
@@ -30,7 +30,7 @@ export default function ManagerDashboard() {
       supabase.from('shift_chat_reads').select('supervisor_id, user_id, read_at').eq('work_date', cur.work_date).eq('shift', cur.shift),
     ])
     return { sched: sched.data ?? [], att: att.data ?? [], reps: reps.data ?? [], sups: (sups.data ?? []).map(cleanShift), inc: inc.data ?? [], settings: settings.data, live: liveCounts.data ?? [], asg: asg.data ?? [], chat: chat.data ?? [], chatReads: chatReads.data ?? [] }
-  }, [cur.work_date, cur.shift], { cache: 'dashboard' })
+  })
   if (team.loading || !data) return <Loading />
 
   const assistants = (team.data ?? []).filter((p) => p.role === 'assistant' && p.active)
@@ -91,7 +91,7 @@ export default function ManagerDashboard() {
         eyebrow={<><span className="flex h-8 w-8 items-center justify-center rounded-full bg-white/20">{cur.shift === 'night' ? <Moon size={17} /> : <Sun size={17} />}</span> Current shift: <b className="text-white">{cur.shift === 'night' ? 'Night' : 'Morning'}</b></>}
         subtitle={<span className="flex flex-wrap items-center gap-2">{fmtDate(cur.work_date)}
           <span className="inline-flex items-center gap-1.5 rounded-full bg-white/20 px-2.5 py-0.5 text-xs font-semibold text-white">{live && <span className="h-2 w-2 animate-pulse rounded-full bg-emerald-300 motion-reduce:animate-none" />}{live ? 'Live' : notStarted ? `Starts ${startsAt}` : 'Between shifts'}</span></span>}
-        side={<button className={heroBtn} disabled={busy} onClick={() => reload()}><RefreshCw size={16} className={busy ? 'animate-spin' : ''} /> {busy ? 'Refreshing…' : 'Refresh'}</button>} />
+        side={<button className={heroBtn} disabled={loading} onClick={() => reload()}><RefreshCw size={16} className={loading ? 'animate-spin' : ''} /> {loading ? 'Refreshing…' : 'Refresh'}</button>} />
       <PendingBanner />
       <ResolvedToday morning={dayTotal('morning')} night={dayTotal('night')} total={dayTotal()} reports={data.reps.length} live={live} />
       <div className="mb-6 grid grid-cols-2 gap-3 lg:grid-cols-4">

@@ -43,7 +43,7 @@ export default function Supervisors() {
     if (quiet && [ss, sched, att, reps, spots, settings, live, asg, lc, sr].some((x) => x.error)) throw new Error('refresh failed')
     const split: Record<string, number> = Object.fromEntries((sr.data ?? []).map((x: any) => [`${x.supervisor_shift_id}|${x.assistant_id}`, x.resolved]))
     return { ss: (ss.data ?? []).map(cleanShift), sched: sched.data ?? [], att: att.data ?? [], reps: reps.data ?? [], spots: (spots.data ?? []).filter((x: any) => { const d = workDayOf(x.sent_at); return d >= from && d <= to }), settings: settings.data, live: (live.data ?? []).map(cleanShift), asg: asg.data ?? [], lc: lc.data ?? [], split, hasSplit: !sr.error }
-  }, [from, to], { autoRefresh: from === to, cache: 'supervision' })   // one day: numbers follow the shift by themselves
+  }, [from, to], from === to)   // one day: numbers follow the shift by themselves
 
   // What came before, for the coverage arrow: for one day, each supervisor's last shift in the 7 days before; for a range, the same number of days before it.
   const { data: prev } = useLoad(async () => {
@@ -51,7 +51,7 @@ export default function Supervisors() {
     const a = addDays(from, -len), b = addDays(from, -1)
     const d = await loadRange(a, b)
     return d && { ...d, from, to, a, b }   // no arrow rather than a wrong one
-  }, [from, to], { cache: 'supervision-before' })
+  }, [from, to])
 
   // Shift history: always a whole work month, whatever day is chosen above.
   const hist = useLoad(async () => {
@@ -59,7 +59,7 @@ export default function Supervisors() {
     const d = await loadRange(a, b)
     if (!d) throw new Error('Could not load the shift history. Press Refresh to try again.')
     return { ...d, month }
-  }, [month], { cache: 'supervision-month' })
+  }, [month])
   const refresh = () => { reload(); hist.reload() }
 
   if (loading || team.loading || !data) return <Loading />
@@ -412,7 +412,7 @@ function ShiftDetails({ s, people, interval, splitMap, onClose, onDelete }: { s:
     if (!fresh.data) throw new Error(fresh.error?.message ?? 'This shift was deleted.')
     if (quiet && [sched, att, reps, live, asg, spots, fresh, teamQ].some((x) => x.error)) throw new Error('refresh failed')
     return { sched: sched.data ?? [], att: att.data ?? [], reps: reps.data ?? [], live: live.data ?? [], asg: asg.data ?? [], spots: spots.data ?? [], s: cleanShift(fresh.data), team: (teamQ.data ?? []).map(cleanShift) }
-  }, [s.id], { autoRefresh: !s.final_submitted_at, cache: 'supervision-shift' })
+  }, [s.id], !s.final_submitted_at)
   const [openA, setOpenA] = useState<string | null>(null)
   // The history list carries only part of a shift, so wait for the full one before working anything out.
   if (!data) return <Modal wide open onClose={onClose} title={`${people[s.supervisor_id]?.full_name} · ${fmtDate(s.work_date)} ${s.shift}`}>{error ? <ErrorBox error={error} /> : <Loading />}</Modal>

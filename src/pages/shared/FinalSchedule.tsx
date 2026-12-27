@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Download, RefreshCw } from 'lucide-react'
 import { supabase } from '../../lib/supabase'
 import { useAuth } from '../../lib/auth'
@@ -33,7 +33,9 @@ export function FinalTable({ dates }: { dates: string[] }) {
     const { data, error } = await supabase.rpc('final_schedule', { p_from: dates[0], p_to: dates[6] })
     if (error) throw error
     return { rows: data ?? [], at: new Date().toISOString() }
-  }, [start], { autoRefresh: true, cache: 'final-schedule' })   // refreshes by itself, so it is always up to date
+  }, [start])
+  // Refresh by itself every 2 minutes so it is always up to date.
+  useEffect(() => { const t = setInterval(() => reload(), 120000); return () => clearInterval(t) }, [start])
 
   const rows: any[] = data?.rows ?? []
   const at = (d: string) => rows.filter((x) => x.work_date === d)

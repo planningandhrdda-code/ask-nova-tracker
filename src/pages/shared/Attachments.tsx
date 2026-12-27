@@ -44,7 +44,7 @@ export default function Attachments() {
       supabase.from('material_links').select('*').order('created_at'),
     ])
     return { folders: f.data ?? [], files: s.data ?? [], links: l.data ?? [] }
-  }, [], { cache: 'attachments' })
+  })
   if (!data) return <Loading />
   const folder = data.folders.find((f: any) => f.id === folderId)
   const filesOf = (id: string) => data.files.filter((x: any) => x.folder_id === id)

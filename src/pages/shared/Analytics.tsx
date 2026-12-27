@@ -21,7 +21,7 @@ export default function Analytics() {
   const [to, setTo] = useState(today)
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState<string | null>(null)
-  const { data, loading, error } = useLoad(() => loadProductivity(from, to, manager), [from, to, manager], { cache: 'productivity' })
+  const { data, loading, error } = useLoad(() => loadProductivity(from, to, manager), [from, to, manager])
 
   const presets: [string, string, string][] = [
     ['Today', today, today], ['This week', weekStart(today), today], ['This month', monthStart(today), today],

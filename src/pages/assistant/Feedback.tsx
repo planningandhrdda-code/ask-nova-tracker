@@ -16,7 +16,7 @@ export default function Feedback() {
       supabase.from('discussion_attendance').select('*, discussion_sessions(held_at, lessons(title))').eq('assistant_id', me.id),
     ])
     return { recs: realRecs(recs.data), evals: evals.data ?? [], disc: disc.data ?? [] }
-  }, [], { cache: 'feedback' })
+  })
   if (loading || !data) return <Loading />
   return (
     <>

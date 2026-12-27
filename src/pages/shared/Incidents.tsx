@@ -35,7 +35,7 @@ export default function Incidents() {
     if (f.person) q = q.or(`reported_by.eq.${f.person},subject_assistant_id.eq.${f.person}`)
     const { data } = await q
     return data ?? []
-  }, [f.type, f.status, f.severity, f.person], { cache: 'incidents' })
+  }, [f.type, f.status, f.severity, f.person])
 
   return (
     <>

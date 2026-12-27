@@ -9,7 +9,7 @@ export default function MonthlyReport() {
   const team = useTeam()
   const people = byId(team.data)
   const [month, setMonth] = useState(workMonthKey(todayCairo()))
-  const { data, loading } = useLoad(() => loadMonth(month), [month], { cache: 'monthly-report' })
+  const { data, loading } = useLoad(() => loadMonth(month), [month])
   if (loading || team.loading || !data) return <Loading />
   const sups = (team.data ?? []).filter((p) => p.role === 'supervisor' && p.active)
   // Active assistants + anyone (e.g. now inactive) who has reports or reviews in this month.

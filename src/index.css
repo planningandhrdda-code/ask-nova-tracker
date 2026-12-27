@@ -10,8 +10,6 @@
   --color-brand-700: #6d28d9;
 }
 
-@keyframes slide { from { transform: translateX(-100%) } to { transform: translateX(300%) } }
-
 body { @apply bg-slate-50 text-slate-800 antialiased; }
 
 @utility card { @apply bg-white rounded-xl border border-slate-200 shadow-sm; }

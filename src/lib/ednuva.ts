@@ -1,3 +1,4 @@
+import * as XLSX from 'xlsx-js-style'
 import { supabase, type Profile } from './supabase'
 
 /** One agent row from Ednuva's Support Chat KPIs export. */
@@ -50,7 +51,6 @@ export function parseMeta(grid: unknown[][]): Meta {
 }
 
 export async function parseFile(file: File) {
-  const XLSX = await import('xlsx-js-style')   // only needed when a file is uploaded
   const wb = XLSX.read(await file.arrayBuffer())
   for (const name of wb.SheetNames) {
     const grid = XLSX.utils.sheet_to_json<unknown[]>(wb.Sheets[name], { header: 1, raw: false, defval: '' })
