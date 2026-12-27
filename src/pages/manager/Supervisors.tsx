@@ -3,29 +3,13 @@ import { cleanShift } from '../../lib/coverage'
 import { AlertTriangle, ArrowDown, ArrowUp, BellRing, CalendarDays, ChevronDown, Clock, Crosshair, Download, FileText, LogIn, LogOut, Minus, Moon, RefreshCw, ShieldCheck, Shuffle, Sun, Trash2, Trophy } from 'lucide-react'
 import { supabase } from '../../lib/supabase'
 import { byId, useLoad, useTeam } from '../../lib/hooks'
-import { Badge, ChatTypeChips, Empty, ErrorBox, Field, Loading, Modal, Success, avg, pct, shiftBadge } from '../../lib/ui'
+import { Badge, ChatTypeChips, Empty, ErrorBox, Field, Loading, Modal, Success, pct, shiftBadge } from '../../lib/ui'
 import { addDays, coverLabel, coverWindow, currentShift, fmtDate, fmtDateTime, fmtTime, minutesSince, monthLabel, shiftMonth, todayCairo, workDayOf, workMonthKey, workMonthRange } from '../../lib/time'
 import { DateTile, Face, Hero, Panel, Ring, heroBtn, heroBtnGhost } from '../../lib/visual'
 import { exportExcel } from '../../lib/export'
+import { covOf, loadRange, rankSupervisors, shiftStats as statsOf, spotOk, supervisorTotals } from '../../lib/supervision'
 import { chatTypeCounts, chatTypeLabel, chatTypeOf, coverageLabel, coverageTone, coveragePct, reviewLabel, reviewTone } from '../../lib/coverage'
 
-
-// Everything needed to work out supervision numbers between two days (null if any part failed).
-async function loadRange(a: string, b: string) {
-  const range = (t: string, cols: string) => supabase.from(t).select(cols).gte('work_date', a).lte('work_date', b) as any
-  const [ss, sched, att, reps, asg, lc, sr] = await Promise.all([
-    range('supervisor_shifts', '*, supervisor_updates(id), supervision_records(*, chat_reviews(id, resolved))').order('check_in_at', { ascending: false }),
-    range('schedule_entries', 'user_id, work_date, shift').neq('shift', 'off'),
-    range('attendance', 'user_id, work_date, shift'),
-    range('assistant_daily_reports', 'assistant_id, work_date, shift, chats_resolved'),
-    range('shift_assignments', 'work_date, shift, assistant_id, supervisor_id'),
-    range('live_counts', 'assistant_id, work_date, shift, chats_resolved'),
-    supabase.rpc('split_resolved', { p_from: a, p_to: b }),
-  ])
-  if ([ss, sched, att, reps, asg, lc].some((x) => x.error)) return null
-  const split: Record<string, number> = Object.fromEntries((sr.data ?? []).map((x: any) => [`${x.supervisor_shift_id}|${x.assistant_id}`, x.resolved]))
-  return { ss: ss.data.map(cleanShift), sched: sched.data, att: att.data, reps: reps.data, asg: asg.data, lc: lc.data, split, hasSplit: !sr.error }
-}
 
 export default function Supervisors() {
   const team = useTeam()
@@ -82,48 +66,7 @@ export default function Supervisors() {
   const interval = data.settings?.update_interval_minutes ?? 60
   const supervisors = (team.data ?? []).filter((p) => p.role === 'supervisor')
 
-  const shiftStats = (s: any, d: any = data) => {
-    const same = (x: any) => x.work_date === s.work_date && x.shift === s.shift
-    // Every supervisor shift of the same day + shift (more than one = split by assistants or by time).
-    const teamSS = d.ss.filter(same); const pool = teamSS.some((t: any) => t.id === s.id) ? teamSS : [...teamSS, s]
-    const timeSplit = (x: any) => !!(x?.cover_from || x?.cover_to)
-    // The supervisor's assistants: the ones they took in "Split assistants", plus anyone nobody took.
-    // With a time split, an assistant taken by the other supervisor is shared too.
-    const takenBy = (id: string) => d.asg.find((x: any) => same(x) && x.assistant_id === id)?.supervisor_id
-    const sharedWith = (sup: string) => timeSplit(s) && timeSplit(pool.find((t: any) => t.supervisor_id === sup))
-    const onShift = new Set([...d.sched, ...d.att].filter((x: any) => same(x) && people[x.user_id]?.role === 'assistant').map((x: any) => x.user_id)
-      .filter((id: string) => !takenBy(id) || takenBy(id) === s.supervisor_id || sharedWith(takenBy(id)!)))
-    // Time split (cover hours): each supervisor gets their own reviews and only the chats resolved in their hours.
-    const byTime = timeSplit(s) && d.hasSplit
-    const fullResolved = (id: string) => d.reps.find((x: any) => same(x) && x.assistant_id === id)?.chats_resolved ?? d.lc.find((x: any) => same(x) && x.assistant_id === id)?.chats_resolved
-    const resolvedOf = (id: string) => byTime ? (d.split[`${s.id}|${id}`] ?? 0) : fullResolved(id)
-    const resolvedTotal = [...onShift].reduce((t: number, id) => t + (resolvedOf(id) ?? 0), 0)
-    const reviewedAny = new Set(s.supervision_records.map((r: any) => r.assistant_id))
-    // Only the supervisor's own hours count (whole shift, or their part of a time split).
-    const win = coverWindow(s)
-    const end = win.end.getTime()
-    const fullMin = (win.end.getTime() - win.start.getTime()) / 60000
-    // While the shift is still running, only the hours that have passed are expected so far.
-    const passedMin = s.final_submitted_at ? fullMin : Math.max(0, Math.min(fullMin, (Date.now() - win.start.getTime()) / 60000))
-    const expected = Math.floor(passedMin / interval)
-    const lateEntries = s.supervision_records.filter((r: any) => end - new Date(r.created_at).getTime() < 30 * 60000).length
-    const chats = s.supervision_records.reduce((n: number, r: any) => n + r.chat_reviews.length, 0)
-    // Assistants for whom the supervisor reviewed more resolved chats than the assistant reported (counted once per assistant).
-    const mismatchIds = [...reviewedAny].filter((aid: any) => {
-      const rep = d.reps.find((x: any) => x.assistant_id === aid && x.work_date === s.work_date && x.shift === s.shift)
-      const reviewed = s.supervision_records.filter((y: any) => y.assistant_id === aid).reduce((n: number, y: any) => n + y.chat_reviews.filter((c: any) => c.resolved === true).length, 0)
-      return rep && reviewed > rep.chats_resolved
-    }) as string[]
-    const inconsistent = mismatchIds.length
-    return {
-      expected, updates: s.supervisor_updates.length,
-      missed: Math.max(0, expected - s.supervisor_updates.length), chats, lateMin: Math.round((new Date(s.check_in_at).getTime() - win.start.getTime()) / 60000),
-      batch: s.supervision_records.length >= 3 && lateEntries / s.supervision_records.length > 0.7,
-      ack: pct(s.supervision_records.filter((r: any) => r.acknowledged_at).length, s.supervision_records.length), inconsistent, mismatchIds, resolvedTotal,
-    }
-  }
-
-  const covOf = (st: { chats: number; resolvedTotal: number }[]) => coveragePct(st.reduce((n, x) => n + x.chats, 0), st.reduce((n, x) => n + x.resolvedTotal, 0))
+  const shiftStats = (s: any, d: any = data) => statsOf(s, d, people, interval)
   const before = (supId: string) => {
     if (!prev || prev.from !== from || prev.to !== to) return null
     const all = prev.ss.filter((s: any) => s.supervisor_id === supId)
@@ -134,37 +77,10 @@ export default function Supervisors() {
   }
 
   const summary = supervisors.map((sup) => {
-    const shifts = data.ss.filter((s: any) => s.supervisor_id === sup.id)
-    const st = shifts.map((s: any) => shiftStats(s))
-    const spots = data.spots.filter((s: any) => s.supervisor_id === sup.id)
-    const onTime = spots.filter(spotOk).length
-    return {
-      sup, shifts: shifts.length, final: shifts.filter((s: any) => s.final_submitted_at).length,
-      updates: st.reduce((n, x) => n + x.updates, 0), missed: st.reduce((n, x) => n + x.missed, 0),
-      coverage: covOf(st), before: before(sup.id),
-      running: shifts.filter((s: any) => !s.final_submitted_at && data.live.some((l: any) => l.id === s.id)).length,
-      chats: st.reduce((n, x) => n + x.chats, 0), resolvedTotal: st.reduce((n, x) => n + x.resolvedTotal, 0), avgLate: avg(st.map((x) => Math.max(0, x.lateMin))),
-      ack: avg(st.map((x) => x.ack)), batch: st.filter((x) => x.batch).length, inconsistent: st.reduce((n, x) => n + x.inconsistent, 0),
-      mismatchNames: shifts.flatMap((sh: any, i: number) => st[i].mismatchIds.map((id) => `${people[id]?.full_name ?? '?'} (${fmtDate(sh.work_date)})`)),
-      spots: spots.length, spotsOnTime: onTime,
-    }
+    const x = supervisorTotals(sup, data, data.spots, people, interval, (s) => data.live.some((l: any) => l.id === s.id))
+    return { ...x, before: before(sup.id), mismatchNames: x.mine.flatMap((sh, i) => x.st[i].mismatchIds.map((id) => `${people[id]?.full_name ?? '?'} (${fmtDate(sh.work_date)})`)) }
   })
-
-  // Ranking score out of 100 (only things the supervisor controls).
-  // Reviews are compared by the total number each supervisor did in the chosen period.
-  const maxReviews = Math.max(1, ...summary.map((x) => x.chats))
-  const ranked = summary.filter((x) => x.shifts > 0).map((x) => {
-    const parts = {
-      coverage: (x.coverage ?? 100) / 100 * 20,
-      updates: (x.updates + x.missed ? x.updates / (x.updates + x.missed) : 1) * 20,
-      reviews: x.chats / maxReviews * 15,
-      spots: (x.spots ? x.spotsOnTime / x.spots : 1) * 15,
-      final: (x.shifts - x.running ? x.final / (x.shifts - x.running) : 1) * 10,   // a shift still running isn't counted
-      punctual: Math.max(0, 1 - x.avgLate / 60) * 10,
-      live: (1 - x.batch / x.shifts) * 10,
-    }
-    return { ...x, parts, score: Math.round(Object.values(parts).reduce((a, b) => a + b, 0)) }
-  }).sort((a, b) => b.score - a.score)
+  const ranked = rankSupervisors(summary)
 
   const liveBySup: Record<string, any> = Object.fromEntries(data.live.map((s: any) => [s.supervisor_id, s]))
   const liveSups = summary.filter((x) => liveBySup[x.sup.id])
@@ -385,9 +301,6 @@ export default function Supervisors() {
     </>
   )
 }
-
-// Answered before the deadline, or late but counted by the manager.
-const spotOk = (x: any) => !!x.responded_at && (x.responded_at <= x.due_at || !!x.counted_at)
 
 const FIRST_MONTH = '2026-12-01'   // the tracker started in December 2026
 
