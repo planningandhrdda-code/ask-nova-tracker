@@ -1,4 +1,5 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { ArrowLeft, ChevronRight, Download, File, FileArchive, FileAudio, FileImage, FileSpreadsheet, FileText, FileVideo, Folder, FolderPlus, Lock, Paperclip, Pencil, Presentation, Trash2, Upload } from 'lucide-react'
 import { supabase } from '../../lib/supabase'
 import { useAuth } from '../../lib/auth'
@@ -30,7 +31,10 @@ export default function Attachments() {
   const { profile } = useAuth()
   const isManager = profile!.role === 'manager'
   const [section, setSection] = useState<'students' | 'confidential'>('students')
-  const [folderId, setFolderId] = useState<string | null>(null)
+  // A "new file" notification opens its folder (?folder=…).
+  const [params, setParams] = useSearchParams()
+  const linked = params.get('folder')
+  const [folderId, setFolderId] = useState<string | null>(linked)
   const [naming, setNaming] = useState<{ id?: string; name: string; color: string } | null>(null)
   const [renaming, setRenaming] = useState<{ f: any; name: string } | null>(null)
   const [msg, setMsg] = useState<string | null>(null)
@@ -45,6 +49,11 @@ export default function Attachments() {
     ])
     return { folders: f.data ?? [], files: s.data ?? [], links: l.data ?? [] }
   })
+  useEffect(() => {
+    if (!linked) return
+    setSection('students'); setFolderId(linked); reload()
+    setParams({}, { replace: true })
+  }, [linked])
   if (!data) return <Loading />
   const folder = data.folders.find((f: any) => f.id === folderId)
   const filesOf = (id: string) => data.files.filter((x: any) => x.folder_id === id)
@@ -66,17 +75,24 @@ export default function Attachments() {
     const files = Array.from(list)
     const big = files.filter((f) => f.size > MAX_MB * 1024 * 1024)
     if (big.length) return setErr(`Too big (max ${MAX_MB} MB per file): ${big.map((f) => f.name).join(', ')}`)
-    let done = 0
+    const added: string[] = []
+    let problem: string | null = null
     for (const f of files) {
-      setBusy(`Uploading ${done + 1} of ${files.length}: ${f.name}`)
+      setBusy(`Uploading ${added.length + 1} of ${files.length}: ${f.name}`)
       const path = `${folder.id}/${Date.now()}-${f.name.replace(/[^\w.\-]+/g, '_')}`
       const up = await supabase.storage.from(BUCKET).upload(path, f, { contentType: f.type || undefined })
-      if (up.error) { setBusy(null); return setErr(`${f.name}: ${up.error.message}`) }
-      const ins = await supabase.from('student_files').insert({ folder_id: folder.id, name: f.name, path, size: f.size, mime: f.type || null })
-      if (ins.error) { setBusy(null); return setErr(ins.error.message) }
-      done++
+      if (up.error) { problem = `${f.name}: ${up.error.message}`; break }
+      const ins = await supabase.from('student_files').insert({ folder_id: folder.id, name: f.name, path, size: f.size, mime: f.type || null }).select('id').single()
+      if (ins.error) { problem = `${f.name}: ${ins.error.message}`; break }
+      added.push(ins.data.id)
     }
-    setBusy(null); setMsg(`${done} file${done > 1 ? 's' : ''} uploaded.`); if (fileInput.current) fileInput.current.value = ''; reload()
+    // One notification to the assistants for the whole upload, with the file names and the folder.
+    if (added.length) {
+      const { data: told, error } = await supabase.rpc('notify_new_files', { p_files: added })
+      setMsg(`${added.length} file${added.length > 1 ? 's' : ''} uploaded.${error ? '' : ` ${told} assistant${told === 1 ? '' : 's'} notified.`}`)
+      if (error) problem = problem ?? `The assistants were not notified: ${error.message}`
+    }
+    setErr(problem); setBusy(null); if (fileInput.current) fileInput.current.value = ''; reload()
   }
   async function removeFile(f: any) {
     if (!confirm(`Delete "${f.name}"?`)) return
@@ -134,6 +150,7 @@ export default function Attachments() {
       {folder && isManager && <div className="flex flex-wrap gap-2 mb-4">
         <input ref={fileInput} type="file" multiple className="hidden" onChange={(e) => upload(e.target.files)} />
         <button className="btn-primary" disabled={!!busy} onClick={() => fileInput.current?.click()}><Upload size={16} /> Upload files</button>
+        <span className="self-center text-xs text-slate-500">Assistants get a notification with the file names.</span>
       </div>}
       {busy && <p className="text-sm text-brand-700 mb-3">{busy}…</p>}
 
