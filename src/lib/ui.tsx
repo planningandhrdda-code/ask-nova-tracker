@@ -53,8 +53,6 @@ export function Badge({ tone = 'gray', children }: { tone?: keyof typeof badgeTo
 export const Empty = ({ children }: { children: ReactNode }) => <div className="text-sm text-slate-400 py-6 text-center">{children}</div>
 export const Loading = () => <div className="text-sm text-slate-400 py-6 text-center">Loading…</div>
 export const ErrorBox = ({ error }: { error: string | null }) => error ? <div className="rounded-lg bg-rose-50 text-rose-700 text-sm px-3 py-2 my-2">{error}</div> : null
-/** Shown in place of a page whose data could not be loaded. */
-export const LoadError = ({ error, onRetry }: { error: string; onRetry: () => void }) => <div className="card p-6 text-center"><ErrorBox error={`Could not load this page: ${error}`} /><button className="btn-primary mt-2" onClick={onRetry}>Try again</button></div>
 export const Success = ({ children }: { children: ReactNode }) => <div className="rounded-lg bg-emerald-50 text-emerald-700 text-sm px-3 py-2 my-2">{children}</div>
 
 export function Field({ label, children, hint }: { label: string; children: ReactNode; hint?: string }) {
