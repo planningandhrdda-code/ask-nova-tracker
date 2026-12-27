@@ -70,12 +70,17 @@ export function buildProductivityPdf(a: Analysis) {
   y += 4
 
   // ---- chat types
-  section('Chat types', "The type comes from the supervisor's review, so chats not reviewed yet have no type.", 42)
+  section('Chat types', "The type comes from the supervisor's review, so chats not reviewed yet have no type.", a.pastNote ? 52 : 42)
   let x = M
   for (const t of CHAT_PARTS) { const w = a.mixTotal ? (a.mix[t.key] / a.mixTotal) * CW : 0; box(x, y, Math.max(0, w - 0.5), 9, t.color); x += w }
   y += 14
   CHAT_PARTS.forEach((t, i) => { const bx = M + i * (kw + 3); box(bx, y, kw, 20, SOFT, 2); box(bx + 4, y + 4.2, 3, 3, t.color); text(t.label, bx + 9, y + 7, { size: 8.5, color: MUTED }); text(num(a.mix[t.key]), bx + 4, y + 15.5, { size: 15, bold: true }); text(`${share(a.mix[t.key], a.mixTotal)}%`, bx + kw - 4, y + 15.5, { size: 10, bold: true, color: MUTED, align: 'right' }) })
-  y += 32
+  y += 24
+  if (a.pastNote) {
+    doc.setFont('helvetica', 'normal'); doc.setFontSize(8); doc.setTextColor(MUTED)
+    const l: string[] = doc.splitTextToSize(a.pastNote, CW); doc.text(l, M, y + 2); y += l.length * 3.8 + 2
+  }
+  y += 8
 
   // ---- days and hours
   /** Column chart with a light grid; the highlighted column carries its number. */
@@ -183,7 +188,8 @@ export function buildProductivityPdf(a: Analysis) {
   autoTable(doc, {
     startY: y, margin: { left: M, right: M, top: 20, bottom: 18 },
     head: [['#', 'Assistant', 'Category', 'Shifts', 'Resolved', 'Per shift', 'Target', 'Academic', 'Exam', 'Other', 'Not rev.', 'Quality']],
-    body: [...a.rows].sort((p, q) => q.resolved - p.resolved || p.p.full_name.localeCompare(q.p.full_name)).map((r, i) => [i + 1, r.p.full_name, categoryLabel(r.p.category), r.shifts, num(r.resolved), r.avg, r.p.daily_resolved_target ?? '-', r.mix.academic, r.mix.exam, r.mix.other, r.mix.notReviewed, r.quality || '-']),
+    body: [...a.rows].sort((p, q) => q.resolved - p.resolved || p.p.full_name.localeCompare(q.p.full_name)).map((r, i) => [i + 1, r.p.full_name, categoryLabel(r.p.category), r.shifts, num(r.resolved), r.avg, r.p.daily_resolved_target ?? '-', r.mix.academic, r.mix.exam, r.mix.other, r.mix.notReviewed, r.quality || '-'] as (string | number)[])
+      .concat(a.supervisorChats.map((r) => ['', r.name, 'Supervisor', '-', num(r.resolved), '-', '-', r.mix.academic, r.mix.exam, r.mix.other, r.mix.notReviewed, '-'])),
     foot: [['', 'Team', '', a.reports.length, num(a.total), a.perShift, '', num(a.mix.academic), num(a.mix.exam), num(a.mix.other), num(a.mix.notReviewed), a.quality || '-']], showFoot: 'lastPage',
     theme: 'plain', styles: { fontSize: 8, cellPadding: 1.7, textColor: INK, halign: 'right' }, columnStyles: { 1: { halign: 'left', fontStyle: 'bold' }, 2: { halign: 'left' }, 4: { fontStyle: 'bold' } },
     headStyles: { fillColor: BRAND, textColor: '#ffffff', fontStyle: 'bold' }, footStyles: { fillColor: '#ede9fe', fontStyle: 'bold' }, alternateRowStyles: { fillColor: SOFT },

@@ -90,6 +90,7 @@ function Report({ a }: { a: Analysis }) {
               <div className="text-xs font-semibold text-slate-600">{t.label}</div>
               <div className="mt-1 flex flex-wrap items-baseline gap-x-2"><span className="text-2xl font-bold text-slate-900 sm:text-3xl">{a.mix[t.key].toLocaleString('en-US')}</span><span className="text-sm font-semibold text-slate-500">{share(a.mix[t.key], a.mixTotal)}%</span></div>
             </li>))}</ul>
+          {a.pastNote && <p className="mt-3 rounded-xl bg-amber-50 px-3 py-2 text-xs text-amber-900">{a.pastNote}</p>}
         </Panel>
       </Section>
 
@@ -307,6 +308,12 @@ function Assistants({ a }: { a: Analysis }) {
           <div className="text-sm lg:text-base"><b className={`inline-flex items-center gap-1 ${r.quality && r.quality < 4 ? 'text-rose-700' : 'text-slate-900'}`}>{r.quality ? <><Star size={13} className="fill-amber-400 text-amber-500" /> {r.quality}</> : '—'}</b>{small('quality')}</div>
         </li>
       })}</ul>}
+      {a.supervisorChats.length > 0 && <div className="mt-5 border-t border-slate-200 pt-4">
+        <h3 className="mb-2 text-sm font-semibold text-slate-700">Supervisors who answered chats</h3>
+        <ul className="grid grid-cols-2 gap-2 lg:grid-cols-4">{a.supervisorChats.map((r) => <li key={r.key} className="min-w-0 rounded-2xl p-3 ring-1 ring-slate-200">
+          <div className="flex items-center gap-2"><Face name={r.name} size="h-8 w-8 text-xs" /><span className="min-w-0 text-sm font-semibold leading-tight text-slate-800">{r.name}</span></div>
+          <div className="mt-2 mb-1.5"><b className="text-xl text-slate-900">{r.resolved}</b> <span className="text-xs text-slate-500">resolved</span></div>
+          <MixBar mix={r.mix} /></li>)}</ul></div>}
       <p className="mt-3 text-xs text-slate-500 lg:hidden">Tap an assistant to see the number of each chat type.</p>
     </div>
   )
@@ -317,8 +324,9 @@ function excel(a: Analysis) {
   exportExcel(`productivity-${a.from}-to-${a.to}`, [
     { name: 'Summary', rows: [
       { Item: 'Period', Value: `${a.from} to ${a.to}` }, { Item: 'Resolved chats', Value: a.total }, { Item: 'Average per day', Value: a.dayAvg }, { Item: 'Average per shift', Value: a.perShift },
-      ...CHAT_PARTS.map((t) => ({ Item: t.label, Value: a.mix[t.key] })), { Item: 'Review quality (1-5)', Value: a.quality || '' }, { Item: 'Busiest day of the week', Value: a.topWeekday?.name ?? '' }, { Item: 'Peak hour', Value: a.peakHour ? hourRange(a.peakHour.hour) : '' }] },
-    { name: 'Assistants', rows: [...a.rows].sort((x, y) => y.resolved - x.resolved).map((r) => ({ Assistant: r.p.full_name, Category: categoryLabel(r.p.category), Group: r.group, Shifts: r.shifts, Morning: r.morning, Night: r.night, 'Resolved chats': r.resolved, 'Avg resolved/shift': r.avg, Target: r.p.daily_resolved_target ?? '', ...mixCols(r.mix), 'Quality (1-5)': r.quality || '' })) },
+      ...CHAT_PARTS.map((t) => ({ Item: t.label, Value: a.mix[t.key] })), ...(a.pastNote ? [{ Item: 'Note', Value: a.pastNote }] : []), { Item: 'Review quality (1-5)', Value: a.quality || '' }, { Item: 'Busiest day of the week', Value: a.topWeekday?.name ?? '' }, { Item: 'Peak hour', Value: a.peakHour ? hourRange(a.peakHour.hour) : '' }] },
+    { name: 'Assistants', rows: [...a.rows].sort((x, y) => y.resolved - x.resolved).map((r) => ({ Assistant: r.p.full_name, Category: categoryLabel(r.p.category), Group: r.group, Shifts: r.shifts, Morning: r.morning, Night: r.night, 'Resolved chats': r.resolved, 'Avg resolved/shift': r.avg, Target: r.p.daily_resolved_target ?? '', ...mixCols(r.mix), 'Quality (1-5)': r.quality || '' } as Record<string, string | number>))
+      .concat(a.supervisorChats.map((r) => ({ Assistant: r.name, Category: 'Supervisor', 'Resolved chats': r.resolved, ...mixCols(r.mix) }))) },
     { name: 'Discussions', rows: a.discussions.rows.map((r) => ({ Supervisor: r.p.full_name, 'In the group': r.group, 'Discussions held': r.held, Invited: r.invited, Attended: r.attended, 'Attendance %': r.attendance ?? '', 'Participation (1-5)': r.participation || '', 'Feedback written': r.feedback, 'Lessons covered': r.lessonsDone, 'Next discussion': r.next ? fmtDateTime(r.next) : '' })) },
     ...(a.ranking?.length ? [{ name: 'Supervisors', rows: a.ranking.map((r) => ({ Supervisor: r.p.full_name, 'Score (100)': r.score, Shifts: r.shifts, 'Chats reviewed': r.chats, 'Reviewed per shift': r.perShift, 'Coverage %': r.coverage ?? '', 'Updates sent': r.updates, 'Updates missed': r.missed, 'Avg late check-in (min)': r.avgLate, 'Final reports': r.final, 'Spot checks': r.spots, 'Answered on time': r.spotsOnTime })) }] : []),
     { name: 'Days of the week', rows: a.weekdays.map((w) => ({ Day: w.name, 'Days counted': w.days, 'Average chats': w.avg })) },
