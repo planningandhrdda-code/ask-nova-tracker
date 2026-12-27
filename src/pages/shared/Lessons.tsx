@@ -1,95 +1,84 @@
 import { useState } from 'react'
-import { BookOpen, CalendarClock, ChevronDown, Clock, MessageSquareText, MessagesSquare, Pencil, Plus, Video } from 'lucide-react'
+import { useSearchParams } from 'react-router-dom'
+import { ArrowLeft, CalendarClock, ChevronDown, ChevronRight, ExternalLink, MessagesSquare, Pencil, Plus, Video } from 'lucide-react'
 import { supabase } from '../../lib/supabase'
 import { useAuth } from '../../lib/auth'
 import { byId, useLoad, useTeam } from '../../lib/hooks'
-import { Badge, Card, Empty, ErrorBox, Field, Loading, Modal, Rating, Success, pct } from '../../lib/ui'
-import { DateTile, Face, Hero, IconTile, Panel, Ring, heroBtn, heroBtnGhost } from '../../lib/visual'
+import { Badge, Card, Empty, ErrorBox, Field, Loading, Modal, Rating, Success } from '../../lib/ui'
+import { DateTile, Face, Hero, IconTile, heroBtn } from '../../lib/visual'
 import { fmtDate, fmtDateTime, nextSunday, todayCairo } from '../../lib/time'
 
+type Tab = 'yes' | 'no' | 'talks'
+const OTHER = 'other' // discussions that belong to no lesson on the list
+const byName = (a: any, b: any) => a.full_name.localeCompare(b.full_name)
+
+/** Only the lesson names. Opening one shows who watched it, who didn't, and its discussions. */
 export default function Lessons() {
   const { profile } = useAuth()
   const me = profile!
   const isManager = me.role === 'manager'
   const team = useTeam()
   const people = byId(team.data)
+  // The open lesson is in the address (?lesson=…), so the phone's Back button returns to the list.
+  const [params, setParams] = useSearchParams()
+  const openId = params.get('lesson')
+  const [tab, setTab] = useState<Tab>('yes')
   const [adding, setAdding] = useState(false)
   const [editLesson, setEditLesson] = useState<any>(null)
   const [logFor, setLogFor] = useState<any>(null)
   const [editing, setEditing] = useState<any>(null)
   const [planFor, setPlanFor] = useState<any>(null) // { lesson, session? } schedule / move a discussion
   const [msg, setMsg] = useState<string | null>(null)
-  const { data, loading, reload } = useLoad(async () => {
+  const { data, reload } = useLoad(async () => {
     const [l, s] = await Promise.all([
-      supabase.from('lessons').select('*, lesson_views(user_id, watched_at)').order('released_on', { ascending: false }).limit(20),
-      supabase.from('discussion_sessions').select('*, discussion_attendance(*)').order('held_at', { ascending: false }).limit(200),
+      supabase.from('lessons').select('*, lesson_views(user_id, watched_at)').order('released_on', { ascending: false }).limit(60),
+      supabase.from('discussion_sessions').select('*, discussion_attendance(*)').order('held_at', { ascending: false }).limit(300),
     ])
     return { lessons: l.data ?? [], sessions: s.data ?? [] }
   })
-  if (loading || team.loading || !data) return <Loading />
-  const assistants = (team.data ?? []).filter((p) => p.role === 'assistant' && p.active)
+  if (!team.data || !data) return <Loading />
+  const assistants = team.data.filter((p) => p.role === 'assistant' && p.active)
   const myGroup = isManager ? assistants : assistants.filter((a) => a.discussion_supervisor_id === me.id)
-  const supervisors = (team.data ?? []).filter((p) => p.role === 'supervisor' && p.active)
+  const supervisors = team.data.filter((p) => p.role === 'supervisor')
+  const mine = data.sessions.filter((s: any) => isManager || s.supervisor_id === me.id)
+  const sessionsOf = (id: string) => mine.filter((s: any) => id === OTHER ? !data.lessons.some((l: any) => l.id === s.lesson_id) : s.lesson_id === id)
+  const others = sessionsOf(OTHER)
+  const lesson = openId === OTHER && others.length ? { id: OTHER, title: 'Other discussions' } : data.lessons.find((l: any) => l.id === openId)
+  const show = (id: string) => { setTab('yes'); setMsg(null); setParams({ lesson: id }); window.scrollTo(0, 0) }
+  const cancel = async (s: any) => {
+    if (!window.confirm('Cancel this scheduled discussion?')) return
+    const { error } = await supabase.from('discussion_sessions').delete().eq('id', s.id)
+    setMsg(error ? null : 'Discussion cancelled.'); if (error) window.alert(error.message); reload()
+  }
 
   return (
     <>
-      <Hero title={isManager ? 'Lessons & Discussions' : 'Lesson Discussions'}
-        eyebrow={<><span className="flex h-8 w-8 items-center justify-center rounded-full bg-white/20"><MessagesSquare size={17} /></span> Watch, discuss, grow</>}
-        subtitle={isManager ? 'Weekly lesson (released Friday) and each supervisor\'s discussion session.' : myGroup.length ? 'Your group' : 'Your group: no assistants assigned yet'}
-        side={<>
-          {isManager && <button className={heroBtn} onClick={() => setAdding(true)}><Plus size={16} /> Add lesson</button>}
-          {!isManager && <button className={heroBtn} onClick={() => setPlanFor({ lesson: data.lessons[0] ?? null })}><CalendarClock size={16} /> Schedule discussion</button>}
-          <button className={heroBtnGhost} onClick={() => setLogFor({})}><Plus size={16} /> Add discussion session</button>
-        </>}>
-        {!isManager && myGroup.length > 0 && <ul className="flex flex-wrap gap-2">{myGroup.map((a) => (
-          <li key={a.id} className="flex items-center gap-2 rounded-full bg-white/15 py-1 pl-1 pr-3 text-sm ring-1 ring-white/25"><Face name={a.full_name} size="h-7 w-7 text-[11px]" /> {a.full_name}</li>))}</ul>}
-      </Hero>
-      {msg && <Success>{msg}</Success>}
-      <SessionsList sessions={data.sessions.filter((x: any) => isManager || x.supervisor_id === me.id)} lessons={data.lessons} people={people} onEdit={setEditing} />
-      {!data.lessons.length && <Card className="mt-6"><Empty>No lessons yet.{isManager && ' Add this week\'s lesson to track who watched it.'}</Empty></Card>}
-      <div className="space-y-6 mt-6">
-        {data.lessons.map((l: any) => {
-          const watchedIds = new Set(l.lesson_views.map((v: any) => v.user_id))
-          const pool = isManager ? assistants : myGroup
-          const sessions = data.sessions.filter((s: any) => s.lesson_id === l.id && (isManager || s.supervisor_id === me.id))
-          return (
-            <section key={l.id} className="overflow-hidden rounded-3xl bg-white shadow-sm ring-1 ring-slate-200">
-              <header className="flex flex-wrap items-center gap-3 bg-gradient-to-r from-violet-100 via-fuchsia-50 to-amber-50 px-4 py-4 sm:px-6">
-                <IconTile icon={BookOpen} hue="violet" size={22} className="h-12 w-12 rounded-2xl" />
-                <div className="min-w-0 flex-1 basis-52">
-                  <h2 className="text-lg font-bold text-slate-900" dir="auto">{l.title}</h2>
-                  <div className="mt-0.5 flex flex-wrap items-center gap-2 text-sm text-slate-600">{fmtDate(l.released_on)}{l.watch_deadline && <Badge tone="amber">Watch by {fmtDate(l.watch_deadline)}</Badge>}</div>
-                </div>
-                {isManager ? <button className="btn-secondary !py-1.5" onClick={() => setEditLesson(l)}><Pencil size={14} /> Edit</button>
-                  : !sessions.length && <button className="btn-primary !py-1.5" onClick={() => setPlanFor({ lesson: l })}><CalendarClock size={14} /> Schedule discussion</button>}
-              </header>
-              <div className="p-4 sm:p-6">
-              {l.description && <p dir="auto" className="text-sm text-slate-600 whitespace-pre-wrap mb-5">{l.description}</p>}
-              <div className="grid lg:grid-cols-2 gap-6 text-sm">
-                <div className="min-w-0">
-                  <div className="label">Who watched the lesson</div>
-                  <WatchedBox pool={pool} views={l.lesson_views} />
-                  {l.link && <a href={l.link} target="_blank" className="btn-secondary !py-1.5 mt-3 inline-flex">Open lesson</a>}
-                </div>
-                <div className="min-w-0">
-                  <div className="label">Discussion sessions</div>
-                  {isManager ? <PlanTable sessions={sessions} supervisors={supervisors} assistants={assistants} views={l.lesson_views} />
-                    : !sessions.length ? <p className="text-slate-400">Not scheduled yet. Press "Schedule discussion" to tell your group when it will be.</p>
-                    : sessions.map((s: any) => <SessionBox key={s.id} s={s} people={people}
-                        onLog={() => setEditing({ ...s, _group: myGroup })} onMove={() => setPlanFor({ lesson: l, session: s })}
-                        onCancel={async () => { if (!window.confirm('Cancel this scheduled discussion?')) return; await supabase.from('discussion_sessions').delete().eq('id', s.id); setMsg('Discussion cancelled.'); reload() }} />)}
-                </div>
-              </div>
-              </div>
-            </section>
-          )
-        })}
-      </div>
+      {!lesson ? <>
+        <Hero title={isManager ? 'Lessons & Discussions' : 'Lesson Discussions'}
+          eyebrow={<><span className="flex h-8 w-8 items-center justify-center rounded-full bg-white/20"><MessagesSquare size={17} /></span> Open a lesson to see its details</>}
+          side={isManager ? <button className={heroBtn} onClick={() => setAdding(true)}><Plus size={16} /> Add lesson</button>
+            : <button className={heroBtn} onClick={() => setPlanFor({ lesson: data.lessons[0] ?? null })}><CalendarClock size={16} /> Schedule discussion</button>} />
+        {msg && <Success>{msg}</Success>}
+        {!data.lessons.length && <Card><Empty>No lessons yet.{isManager && ' Add this week\'s lesson to track who watched it.'}</Empty></Card>}
+        <ul className="grid gap-3 lg:grid-cols-2">
+          {data.lessons.map((l: any, i: number) => <li key={l.id} className="min-w-0"><LessonRow title={l.title} onClick={() => show(l.id)}
+            tile={<DateTile ts={l.released_on} tone={i ? 'bg-violet-400' : 'bg-gradient-to-br from-fuchsia-500 to-brand-700'} />}
+            due={!isManager && sessionsOf(l.id).some(overdue)} /></li>)}
+          {others.length > 0 && <li className="min-w-0"><LessonRow title="Other discussions" onClick={() => show(OTHER)} due={!isManager && others.some(overdue)}
+            tile={<IconTile icon={MessagesSquare} hue="sky" size={22} className="h-14 w-14 rounded-2xl" />} /></li>}
+        </ul>
+      </> : <>
+        <button className="btn-secondary mb-3 !py-1.5" onClick={() => { setMsg(null); setParams({}) }}><ArrowLeft size={16} /> All lessons</button>
+        <LessonPage key={lesson.id} lesson={lesson} tab={lesson.id === OTHER ? 'talks' : tab} setTab={setTab} pool={myGroup} sessions={sessionsOf(lesson.id)}
+          supervisors={isManager ? supervisors : supervisors.filter((x) => x.id === me.id)} assistants={assistants} people={people} msg={msg} isManager={isManager}
+          onEditLesson={() => setEditLesson(lesson)} onAdd={() => setLogFor(lesson.id === OTHER ? {} : lesson)} onLog={setEditing}
+          onPlan={(session?: any) => setPlanFor({ lesson: lesson.id === OTHER ? null : lesson, session })} onCancel={cancel} />
+      </>}
       <AddLesson open={adding} onClose={() => setAdding(false)} onDone={() => { setAdding(false); setMsg('Lesson added.'); reload() }} />
       {editLesson && <AddLesson key={editLesson.id} open lesson={editLesson} onClose={() => setEditLesson(null)} onDone={() => { setEditLesson(null); setMsg('Lesson updated.'); reload() }} />}
       <LogSession lesson={logFor} group={myGroup} lessons={data.lessons} onClose={() => setLogFor(null)} onDone={() => { setLogFor(null); setMsg('Session saved.'); reload() }} />
       {editing && <LogSession lesson={editing} session={editing}
-        group={editing.status === 'scheduled' ? (isManager ? assistants.filter((a) => a.discussion_supervisor_id === editing.supervisor_id) : myGroup) : (team.data ?? []).filter((a) => editing.discussion_attendance.some((x: any) => x.assistant_id === a.id))}
+        group={editing.status === 'scheduled' ? (isManager ? assistants.filter((a) => a.discussion_supervisor_id === editing.supervisor_id) : myGroup) : team.data.filter((a) => editing.discussion_attendance.some((x: any) => x.assistant_id === a.id))}
         lessons={data.lessons} onClose={() => setEditing(null)} onDone={() => { setEditing(null); setMsg('Session updated.'); reload() }} />}
       {planFor && <PlanModal key={planFor.session?.id ?? planFor.lesson?.id ?? 'new'} lesson={planFor.lesson} session={planFor.session} lessons={data.lessons}
         onClose={() => setPlanFor(null)} onDone={(m: string) => { setPlanFor(null); setMsg(m); reload() }} />}
@@ -97,41 +86,62 @@ export default function Lessons() {
   )
 }
 
-export function WatchedBox({ pool, views }: { pool: any[]; views: any[] }) {
-  const [show, setShow] = useState<'yes' | 'no' | null>(null)
-  const at = new Map(views.map((v: any) => [v.user_id, v.watched_at]))
-  const yes = pool.filter((a) => at.has(a.id)).sort((a, b) => a.full_name.localeCompare(b.full_name))
-  const no = pool.filter((a) => !at.has(a.id)).sort((a, b) => a.full_name.localeCompare(b.full_name))
-  const p = pct(yes.length, pool.length)
-  const tile = (k: 'yes' | 'no', n: number, label: string, on: string, off: string) => (
-    <button type="button" onClick={() => setShow(show === k ? null : k)}
-      className={`flex-1 min-w-0 rounded-2xl border-2 px-3 py-3 text-left transition ${show === k ? on : off}`}>
-      <div className="text-2xl font-bold leading-none">{n}</div>
-      <div className="text-xs font-semibold mt-1 flex items-center gap-1">{label}<span className="ml-auto opacity-60">{show === k ? '\u25B2' : '\u25BC'}</span></div>
+function LessonRow({ title, tile, due, onClick }: any) {
+  return (
+    <button type="button" onClick={onClick} className="flex w-full items-center gap-4 rounded-3xl bg-white p-3 pr-4 text-left shadow-sm ring-1 ring-slate-200 transition hover:shadow-md hover:ring-brand-300">
+      {tile}
+      <span className="min-w-0 flex-1"><span className="line-clamp-2 font-bold text-slate-900" dir="auto">{title}</span>
+        {due && <span className="mt-1 block"><Badge tone="red">Discussion details not logged</Badge></span>}</span>
+      <ChevronRight size={20} className="shrink-0 text-slate-400" />
     </button>
   )
-  const list = show === 'yes' ? yes : show === 'no' ? no : []
+}
+
+function LessonPage({ lesson: l, tab, setTab, pool, sessions, supervisors, assistants, people, msg, isManager, onEditLesson, onAdd, onLog, onPlan, onCancel }: any) {
+  const [about, setAbout] = useState(false)
+  const at = new Map<string, string>((l.lesson_views ?? []).map((v: any) => [v.user_id, v.watched_at]))
+  const yes = pool.filter((a: any) => at.has(a.id)).sort(byName), no = pool.filter((a: any) => !at.has(a.id)).sort(byName)
+  const other = l.id === OTHER
+  const tabs: [Tab, number, string, string][] = [
+    ['yes', yes.length, 'Watched', 'bg-emerald-600'], ['no', no.length, 'Not watched', 'bg-amber-600'], ['talks', sessions.length, 'Discussions', 'bg-brand-600']]
+  const list = tab === 'yes' ? yes : no
   return (
-    <div>
-      <div className="flex items-center gap-4">
-        <div className="shrink-0 text-center"><Ring value={p} size={76} /><div className="mt-1 text-xs text-slate-500">of {pool.length}</div></div>
-        <div className="flex min-w-0 flex-1 gap-2">
-          {tile('yes', yes.length, 'Watched', 'border-emerald-500 bg-emerald-50 text-emerald-800', 'border-emerald-200 bg-white text-emerald-700')}
-          {tile('no', no.length, 'Not watched', 'border-amber-500 bg-amber-50 text-amber-800', 'border-amber-200 bg-white text-amber-700')}
-        </div>
+    <section className="overflow-hidden rounded-3xl bg-white shadow-sm ring-1 ring-slate-200">
+      <header className="bg-gradient-to-r from-violet-100 via-fuchsia-50 to-amber-50 p-4 sm:px-6">
+        <h1 className="text-xl font-bold text-slate-900" dir="auto">{l.title}</h1>
+        {!other && <>
+          <div className="mt-1 flex flex-wrap items-center gap-2 text-sm text-slate-600">{fmtDate(l.released_on)}{l.watch_deadline && <Badge tone="amber">Watch by {fmtDate(l.watch_deadline)}</Badge>}</div>
+          <div className="mt-3 flex flex-wrap gap-2">
+            {l.link && <a href={l.link} target="_blank" className="btn-secondary !py-1.5"><ExternalLink size={14} /> Open lesson</a>}
+            {l.description && <button className="btn-secondary !py-1.5" aria-expanded={about} onClick={() => setAbout(!about)}>About <ChevronDown size={14} className={about ? 'rotate-180' : ''} /></button>}
+            {isManager && <button className="btn-secondary !py-1.5" onClick={onEditLesson}><Pencil size={14} /> Edit</button>}
+          </div>
+          {about && <p dir="auto" className="mt-3 whitespace-pre-wrap rounded-xl bg-white/80 p-3 text-sm text-slate-700">{l.description}</p>}
+        </>}
+      </header>
+      <div className="p-4 sm:p-6">
+        {msg && <Success>{msg}</Success>}
+        {!other && <div className="mb-4 grid grid-cols-3 gap-2" role="tablist">{tabs.map(([k, n, label, on]) => (
+          <button key={k} type="button" role="tab" aria-selected={tab === k} onClick={() => setTab(k)}
+            className={`min-w-0 rounded-2xl px-1 py-2.5 text-center transition ${tab === k ? `${on} text-white shadow-md` : 'bg-slate-50 text-slate-600 ring-1 ring-slate-200 hover:bg-slate-100'}`}>
+            <span className="block text-2xl font-bold leading-none">{n}</span><span className="mt-1 block text-xs font-semibold">{label}</span>
+          </button>))}</div>}
+        {tab !== 'talks' ? (!list.length ? <Empty>{!pool.length ? 'No assistants are assigned to your discussion group yet.' : tab === 'yes' ? 'Nobody watched it yet.' : 'Everyone watched it.'}</Empty>
+          : <ul className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-4">{list.map((a: any) => (
+            <li key={a.id} className={`flex min-w-0 items-center gap-2 rounded-2xl p-2 ${tab === 'yes' ? 'bg-emerald-50' : 'bg-amber-50'}`}>
+              <Face name={a.full_name} size="h-8 w-8 text-[11px]" />
+              <span className="min-w-0 flex-1"><span className="line-clamp-2 text-sm font-semibold leading-tight text-slate-800">{a.full_name}</span>
+                {tab === 'yes' && <span className="block truncate text-[11px] text-slate-500">{fmtDateTime(at.get(a.id)!)}</span>}</span>
+            </li>))}</ul>)
+        : <>
+          <Discussions sessions={sessions} supervisors={supervisors} assistants={assistants} people={people} watched={other ? null : at} isManager={isManager} onLog={onLog} onPlan={onPlan} onCancel={onCancel} />
+          <div className="mt-4 flex flex-wrap gap-2">
+            {!isManager && !other && !sessions.length && <button className="btn-primary" onClick={() => onPlan()}><CalendarClock size={16} /> Schedule discussion</button>}
+            <button className="btn-secondary" onClick={onAdd}><Plus size={16} /> Add discussion session</button>
+          </div>
+        </>}
       </div>
-      {show && (
-        <div className="mt-3 rounded-xl border border-slate-200 bg-slate-50 p-3">
-          {!list.length ? <p className="text-slate-400 text-sm">{show === 'yes' ? 'Nobody yet.' : 'Everyone watched it.'}</p>
-            : <ul className="grid sm:grid-cols-2 gap-x-4 gap-y-1.5">{list.map((a, i) => (
-                <li key={a.id} className="flex items-center gap-2 min-w-0">
-                  <span className="text-xs text-slate-500 w-5 shrink-0 text-right">{i + 1}.</span><Face name={a.full_name} size="h-6 w-6 text-[10px]" faded={show === 'no'} />
-                  <span className="truncate">{a.full_name}</span>
-                  {show === 'yes' && <span className="ml-auto text-xs text-slate-400 shrink-0">{fmtDateTime(at.get(a.id))}</span>}
-                </li>))}</ul>}
-        </div>
-      )}
-    </div>
+    </section>
   )
 }
 
@@ -220,148 +230,56 @@ function LogSession({ lesson, session, group, lessons, onClose, onDone }: any) {
   )
 }
 
-/** The discussion log: one card per session (date, supervisor, who came), open it for the feedback. */
-function SessionsList({ sessions, lessons, people, onEdit }: any) {
-  const [open, setOpen] = useState<string | null>(null)
-  const [all, setAll] = useState(false)
-  // The newest ones first; a session still waiting to be logged is always shown.
-  const shown = all ? sessions : sessions.filter((s: any, i: number) => i < 6 || s.status === 'scheduled')
-  return (
-    <Panel icon={MessageSquareText} hue="fuchsia" title="Discussion sessions" actions={sessions.length > 0 && <Badge tone="purple">{sessions.length} in the log</Badge>}>
-      {!sessions.length ? <Empty>No sessions yet. Use "Add discussion session" after each discussion.</Empty> : <>
-        <ul className="grid items-start gap-3 lg:grid-cols-2">{shown.map((s: any) => {
-          const att = [...s.discussion_attendance].sort((a: any, b: any) => Number(b.attended) - Number(a.attended) || (people[a.assistant_id]?.full_name ?? '').localeCompare(people[b.assistant_id]?.full_name ?? ''))
-          const absent = att.filter((a: any) => !a.attended)
-          const came = att.length - absent.length
-          const planned = s.status === 'scheduled', late = overdue(s), isOpen = open === s.id
-          return (
-            <li key={s.id} className={`min-w-0 rounded-2xl p-4 ring-1 transition hover:shadow-md ${late ? 'bg-rose-50/50 ring-rose-200' : planned ? 'bg-sky-50/50 ring-sky-200' : 'bg-white ring-slate-200'}`}>
-              <div className="flex items-start gap-3">
-                <DateTile ts={s.held_at} tone={late ? 'bg-rose-600' : planned ? 'bg-sky-600' : 'bg-violet-600'} />
-                <div className="min-w-0 flex-1">
-                  <div className="font-semibold text-slate-800" dir="auto">{s.title ?? lessons.find((l: any) => l.id === s.lesson_id)?.title ?? 'Discussion'}</div>
-                  <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-500">
-                    <span className="flex items-center gap-1"><Clock size={13} /> {fmtDateTime(s.held_at)}</span>
-                    <span className="flex items-center gap-1.5"><Face name={people[s.supervisor_id]?.full_name} size="h-5 w-5 text-[9px]" /> {people[s.supervisor_id]?.full_name}</span>
-                  </div>
-                </div>
-                {!planned && <Ring value={pct(came, att.length)} size={54} label={`${came}/${att.length}`} />}
-              </div>
-              {planned ? <div className="mt-3"><Badge tone={late ? 'red' : 'blue'}>{late ? 'Time passed · details not logged' : 'Scheduled'}</Badge></div> : (
-                <div className="mt-3 space-y-2">
-                  <div className="flex flex-wrap items-center gap-1">{att.map((a: any) => <Face key={a.assistant_id} name={people[a.assistant_id]?.full_name} faded={!a.attended} title={`${people[a.assistant_id]?.full_name}: ${a.attended ? 'attended' : 'absent'}`} size="h-7 w-7 text-[10px]" />)}</div>
-                  <div className="flex flex-wrap items-center gap-2 text-xs"><Badge tone="green">{came} attended</Badge><Badge tone={absent.length ? 'red' : 'gray'}>{absent.length} absent</Badge>
-                    {absent.length > 0 && <span className="text-rose-700">{absent.map((a: any) => people[a.assistant_id]?.full_name).join(', ')}</span>}</div>
-                </div>)}
-              <div className="mt-3 flex flex-wrap gap-2 border-t border-slate-100 pt-3">
-                {!planned && <button className="btn rounded-full bg-violet-50 !py-1 text-xs text-brand-700 hover:bg-violet-100" aria-expanded={isOpen} onClick={() => setOpen(isOpen ? null : s.id)}>{isOpen ? 'Hide' : 'Feedback'} <ChevronDown size={14} className={isOpen ? 'rotate-180' : ''} /></button>}
-                <button className={`btn rounded-full !py-1 text-xs ${planned ? 'bg-brand-600 text-white hover:bg-brand-700' : 'text-slate-600 ring-1 ring-slate-200 hover:bg-slate-50'}`} onClick={() => onEdit(s)}><Pencil size={13} /> {planned ? 'Log details' : 'Edit'}</button>
-              </div>
-              {isOpen && <div className="mt-3 space-y-2">
-                {s.notes && <p className="rounded-xl bg-amber-50 p-3 text-sm whitespace-pre-wrap" dir="auto"><b>Notes:</b> {s.notes}</p>}
-                <ul className="space-y-2">{att.map((a: any) => <li key={a.assistant_id} className="flex gap-3 rounded-xl bg-slate-50 p-3 text-sm">
-                  <Face name={people[a.assistant_id]?.full_name} size="h-8 w-8 text-xs" faded={!a.attended} />
-                  <div className="min-w-0 flex-1">
-                    <div className="flex flex-wrap items-center gap-2"><b>{people[a.assistant_id]?.full_name}</b> {a.attended ? <Badge tone="green">Attended</Badge> : <Badge tone="red">Absent</Badge>}</div>
-                    {a.participation ? <div className="mt-1.5 flex items-center gap-2 text-xs text-slate-600"><span className="flex gap-0.5" aria-hidden>{[1, 2, 3, 4, 5].map((n) => <span key={n} className={`h-1.5 w-5 rounded-full ${n <= a.participation ? 'bg-fuchsia-500' : 'bg-slate-200'}`} />)}</span> participation {a.participation}/5</div> : null}
-                    {a.note && <p className="mt-1 whitespace-pre-wrap text-slate-700" dir="auto">{a.note}</p>}
-                  </div></li>)}</ul>
-              </div>}
-            </li>)
-        })}</ul>
-        {(shown.length < sessions.length || all) && <button className="btn-secondary mt-4 w-full" onClick={() => setAll(!all)}>{all ? 'Show fewer' : `Show all ${sessions.length} sessions`}</button>}
-      </>}
-    </Panel>
-  )
-}
-
-const supName = (people: any, id: string) => people[id]?.full_name ?? '—'
 const overdue = (s: any) => s.status === 'scheduled' && new Date(s.held_at) < new Date()
 
-// Manager: for one lesson, when each supervisor will hold (or held) the discussion.
-export function PlanTable({ sessions, supervisors, assistants, views = [] }: any) {
-  const [open, setOpen] = useState<string | null>(null)
-  const watched = new Set(views.map((v: any) => v.user_id))
-  const withGroup = supervisors.filter((s: any) => assistants.some((a: any) => a.discussion_supervisor_id === s.id))
+/** One line per supervisor (manager) or per session; opening it shows who came, participation and feedback. */
+function Discussions({ sessions, supervisors, assistants, people, watched, isManager, onLog, onPlan, onCancel }: any) {
+  const groupOf = (id: string) => assistants.filter((a: any) => a.discussion_supervisor_id === id).sort(byName)
+  // Supervisors who still have to plan theirs are listed too, but only under a lesson.
+  const missing = watched && isManager ? supervisors.filter((x: any) => x.active && groupOf(x.id).length && !sessions.some((s: any) => s.supervisor_id === x.id)) : []
+  const [open, setOpen] = useState<string | null>(!isManager && sessions.length === 1 ? sessions[0].id : null)
+  if (!sessions.length && !missing.length) return <Empty>Not scheduled yet. Press "Schedule discussion" to tell your group when it will be.</Empty>
   return (
-    <ul className="divide-y divide-slate-100 overflow-hidden rounded-2xl border border-slate-200">
-      {withGroup.map((sup: any) => {
-        const ss = sessions.filter((x: any) => x.supervisor_id === sup.id)
-        const group = assistants.filter((a: any) => a.discussion_supervisor_id === sup.id).sort((a: any, b: any) => a.full_name.localeCompare(b.full_name))
-        const s = ss[0]
-        const att = s?.discussion_attendance ?? []
-        const done = s?.status === 'done'
-        const badge = !s ? <Badge tone="amber">Not scheduled</Badge> : done ? <Badge tone="green">Done</Badge> : overdue(s) ? <Badge tone="red">Not logged</Badge> : <Badge tone="blue">Scheduled</Badge>
-        const line = !s ? `Group of ${group.length}` : `${fmtDateTime(s.held_at)} \u00b7 ${done ? `attended ${att.filter((a: any) => a.attended).length}/${att.length}` : `group of ${group.length}`}`
-        const isOpen = open === sup.id
-        const gw = group.filter((a: any) => watched.has(a.id)).length
+    <ul className="space-y-2">
+      {sessions.map((s: any) => {
+        const done = s.status === 'done', late = overdue(s), isOpen = open === s.id
+        const att = [...s.discussion_attendance].sort((a: any, b: any) => Number(b.attended) - Number(a.attended) || (people[a.assistant_id]?.full_name ?? '').localeCompare(people[b.assistant_id]?.full_name ?? ''))
+        const came = att.filter((a: any) => a.attended).length
+        const rows = done ? att : groupOf(s.supervisor_id).map((a: any) => ({ assistant_id: a.id }))
         return (
-          <li key={sup.id} className="min-w-0">
-            <button type="button" onClick={() => setOpen(isOpen ? null : sup.id)} className={`w-full flex items-center gap-3 px-3 py-2.5 text-left min-w-0 ${isOpen ? 'bg-slate-50' : ''}`}>
-              <Face name={sup.full_name} />
-              <div className="min-w-0 flex-1">
-                <div className="font-semibold truncate">{sup.full_name}</div>
-                <div className="text-xs text-slate-500 truncate">{line}</div>
-              </div>
-              <div className="shrink-0">{badge}</div>
-              <span className="shrink-0 text-xs text-slate-400">{isOpen ? '\u25B2' : '\u25BC'}</span>
+          <li key={s.id} className={`min-w-0 overflow-hidden rounded-2xl ring-1 ${late ? 'ring-rose-300' : 'ring-slate-200'}`}>
+            <button type="button" aria-expanded={isOpen} onClick={() => setOpen(isOpen ? null : s.id)} className={`flex w-full min-w-0 items-center gap-3 p-3 text-left ${isOpen ? 'bg-slate-50' : ''}`}>
+              <Face name={people[s.supervisor_id]?.full_name} />
+              <span className="min-w-0 flex-1"><span className="block truncate font-semibold text-slate-800">{people[s.supervisor_id]?.full_name ?? '—'}</span>
+                <span className="block text-xs text-slate-500">{fmtDateTime(s.held_at)}</span></span>
+              {done ? <Badge tone="green">{came}/{att.length} attended</Badge> : late ? <Badge tone="red">Not logged</Badge> : <Badge tone="blue">Scheduled</Badge>}
+              <ChevronDown size={16} className={`shrink-0 text-slate-400 ${isOpen ? 'rotate-180' : ''}`} />
             </button>
-            {isOpen && (
-              <div className="px-3 pb-3 bg-slate-50 space-y-3">
-                {ss.map((x: any) => (
-                  <div key={x.id} className="rounded-lg bg-white border border-slate-200 p-3 text-xs space-y-1">
-                    {x.title && <div className="font-semibold text-sm">{x.title}</div>}
-                    <div><span className="text-slate-500">Time:</span> {fmtDateTime(x.held_at)}</div>
-                    {x.meeting_link && <div className="truncate"><span className="text-slate-500">Meeting:</span> <a href={x.meeting_link} target="_blank" className="text-brand-700 underline">{x.meeting_link}</a></div>}
-                    {x.notes && <div dir="auto" className="whitespace-pre-wrap"><span className="text-slate-500">Note:</span> {x.notes}</div>}
+            {isOpen && <div className="space-y-3 bg-slate-50 px-3 pb-3 text-sm">
+              {s.title && <div className="font-semibold" dir="auto">{s.title}</div>}
+              {s.meeting_link && <a href={s.meeting_link} target="_blank" className="inline-flex items-center gap-1 text-xs font-semibold text-brand-700 underline"><Video size={14} /> Meeting link</a>}
+              {s.notes && <p className="whitespace-pre-wrap rounded-xl bg-amber-50 p-3" dir="auto"><b>Notes:</b> {s.notes}</p>}
+              <ul className="divide-y divide-slate-100 rounded-xl bg-white ring-1 ring-slate-200">{rows.map((r: any) => (
+                <li key={r.assistant_id} className="px-3 py-2">
+                  <div className="flex min-w-0 items-center gap-2">
+                    <Face name={people[r.assistant_id]?.full_name} size="h-7 w-7 text-[10px]" faded={done && !r.attended} />
+                    <span className="min-w-0 flex-1 truncate font-medium">{people[r.assistant_id]?.full_name ?? '—'}</span>
+                    {done ? r.attended ? <Badge tone="green">Attended{r.participation ? ` · ${r.participation}/5` : ''}</Badge> : <Badge tone="red">Absent</Badge>
+                      : watched && <span className={`text-xs font-semibold ${watched.has(r.assistant_id) ? 'text-emerald-700' : 'text-amber-700'}`}>{watched.has(r.assistant_id) ? 'Watched' : 'Not watched'}</span>}
                   </div>
-                ))}
-                {!s && <p className="text-xs text-slate-500 pt-1">{sup.full_name.split(' ')[0]} hasn't scheduled the discussion for this lesson yet.</p>}
-                <div>
-                  <div className="text-xs font-semibold text-slate-500 mb-1">Group ({group.length}) · watched the lesson {gw}/{group.length}</div>
-                  <ul className="rounded-lg bg-white border border-slate-200 divide-y divide-slate-100">
-                    {group.map((a: any) => {
-                      const r = att.find((z: any) => z.assistant_id === a.id)
-                      return (
-                        <li key={a.id} className="px-3 py-2 min-w-0">
-                          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 min-w-0">
-                            <Face name={a.full_name} size="h-6 w-6 text-[10px]" /><span className="flex-1 min-w-[8rem] font-medium">{a.full_name}</span>
-                            <span className={`shrink-0 text-[11px] font-semibold ${watched.has(a.id) ? 'text-emerald-600' : 'text-amber-600'}`}>{watched.has(a.id) ? 'Watched' : 'Not watched'}</span>
-                            {done && (r ? (r.attended ? <Badge tone="green">Attended{r.participation ? ` \u00b7 ${r.participation}/5` : ''}</Badge> : <Badge tone="red">Absent</Badge>) : <Badge tone="gray">Not recorded</Badge>)}
-                          </div>
-                          {r?.note && <div dir="auto" className="text-xs text-slate-500 mt-0.5 whitespace-pre-wrap">{r.note}</div>}
-                        </li>
-                      )
-                    })}
-                  </ul>
-                </div>
+                  {r.note && <p className="mt-1 whitespace-pre-wrap pl-9 text-xs text-slate-600" dir="auto">{r.note}</p>}
+                </li>))}</ul>
+              <div className="flex flex-wrap items-center gap-2">
+                <button className={`${done ? 'btn-secondary' : 'btn-primary'} !px-3 !py-1.5 text-xs`} onClick={() => onLog(s)}><Pencil size={13} /> {done ? 'Edit details' : 'Log details'}</button>
+                {!done && !isManager && <><button className="btn-secondary !px-3 !py-1.5 text-xs" onClick={() => onPlan(s)}><CalendarClock size={13} /> Change time</button>
+                  <button className="px-2 py-1.5 text-xs text-rose-600 underline" onClick={() => onCancel(s)}>Cancel</button></>}
               </div>
-            )}
-          </li>
-        )
+            </div>}
+          </li>)
       })}
+      {missing.map((x: any) => <li key={x.id} className="flex min-w-0 items-center gap-3 rounded-2xl p-3 ring-1 ring-slate-200">
+        <Face name={x.full_name} faded /><span className="min-w-0 flex-1 truncate font-semibold text-slate-600">{x.full_name}</span><Badge tone="amber">Not scheduled</Badge></li>)}
     </ul>
-  )
-}
-
-// Supervisor: their discussion for a lesson, with the next step.
-function SessionBox({ s, people, onLog, onMove, onCancel }: any) {
-  const att = s.discussion_attendance
-  return (
-    <div className={`rounded-2xl border p-4 mb-2 ${s.status === 'done' ? 'border-emerald-200 bg-emerald-50/50' : overdue(s) ? 'border-rose-200 bg-rose-50/50' : 'border-blue-200 bg-blue-50/50'}`}>
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <DateTile ts={s.held_at} tone={s.status === 'done' ? 'bg-emerald-600' : overdue(s) ? 'bg-rose-600' : 'bg-sky-600'} />
-        <div className="min-w-0 flex-1 basis-40"><div className="font-semibold">{s.title ?? 'Discussion'}</div>
-          <div className="text-xs text-slate-600">{fmtDateTime(s.held_at)} · {supName(people, s.supervisor_id)}{s.status === 'done' && ` · attended ${att.filter((a: any) => a.attended).length}/${att.length}`}</div></div>
-        {s.status === 'done' ? <Badge tone="green">Done · logged</Badge> : overdue(s) ? <Badge tone="red">Log the details</Badge> : <Badge tone="blue">Scheduled</Badge>}
-      </div>
-      {s.meeting_link && <a href={s.meeting_link} target="_blank" className="mt-2 inline-flex items-center gap-1 text-xs font-semibold text-brand-700 underline"><Video size={14} /> Meeting link</a>}
-      {s.status === 'scheduled' && <div className="flex flex-wrap gap-2 mt-2">
-        <button className="btn-primary !py-1 !px-3 text-xs" onClick={onLog}>Log details (after the discussion)</button>
-        <button className="btn-secondary !py-1 !px-3 text-xs" onClick={onMove}>Change time</button>
-        <button className="text-xs text-rose-600 underline" onClick={onCancel}>Cancel</button></div>}
-      {s.status === 'done' && <button className="text-xs text-brand-700 underline mt-1" onClick={onLog}>Edit details</button>}
-    </div>
   )
 }
 
