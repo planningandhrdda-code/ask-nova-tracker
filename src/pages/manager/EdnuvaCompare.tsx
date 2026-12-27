@@ -6,6 +6,7 @@ import { Badge, Card, Empty, ErrorBox, Field, Loading, Modal, PageHeader, Stat, 
 import { addDays, fmtDate, todayCairo } from '../../lib/time'
 import { matchAgent, parseFile, parseText, type AgentRow, type Meta } from '../../lib/ednuva'
 import { exportExcel } from '../../lib/export'
+import { loadPastTotals } from '../../lib/pastTotals'
 
 const KPI_URL = 'https://teacher.ednuva.com/support-chat-kpis'
 
@@ -51,12 +52,13 @@ export default function EdnuvaCompare() {
 
 function Comparison({ imp, team, onChanged, onDeleted }: { imp: any; team: Profile[]; onChanged: () => void; onDeleted: () => void }) {
   const { data, loading, reload } = useLoad(async () => {
-    const [stats, reps] = await Promise.all([
+    const [stats, reps, past] = await Promise.all([
       supabase.from('ednuva_agent_stats').select('*').eq('import_id', imp.id),
       fetchAll((a, b) => supabase.from('assistant_daily_reports').select('assistant_id, chats_resolved').gte('work_date', imp.period_from).lte('work_date', imp.period_to).order('id').range(a, b)),
+      loadPastTotals(imp.period_from, imp.period_to),
     ])
     if (stats.error) throw stats.error
-    return { stats: stats.data ?? [], reps: reps.data ?? [] }
+    return { stats: stats.data ?? [], reps: reps.data ?? [], past }
   }, [imp.id])
   const [err, setErr] = useState<string | null>(null)
   if (loading || !data) return <Loading />
@@ -65,6 +67,7 @@ function Comparison({ imp, team, onChanged, onDeleted }: { imp: any; team: Profi
   const rows = assistants.map((a) => {
     const ed = data.stats.filter((s: any) => s.assistant_id === a.id)
     const reported = data.reps.filter((r: any) => r.assistant_id === a.id).reduce((s: number, r: any) => s + r.chats_resolved, 0)
+      + data.past.rows.filter((x) => x.assistant_id === a.id).reduce((s, x) => s + x.chats, 0)
     const edRes = ed.reduce((s: number, r: any) => s + r.resolved, 0)
     const rating = ed.find((r: any) => r.avg_rating != null)?.avg_rating ?? null
     return { a, reported, ed: ed.length ? edRes : null, responded: ed.reduce((s: number, r: any) => s + r.responded, 0), rating, first: ed[0]?.avg_first_response ?? null }
@@ -73,6 +76,9 @@ function Comparison({ imp, team, onChanged, onDeleted }: { imp: any; team: Profi
   const totRep = rows.reduce((s, r) => s + r.reported, 0)
   const totEd = rows.reduce((s, r) => s + (r.ed ?? 0), 0)
   const flagged = rows.filter((r) => r.ed != null && gap(r.reported, r.ed).tone !== 'green').length
+  // Ednuva's shorter file has responded chats only, saved as both numbers: name the column after what it really is
+  const respondedOnly = data.stats.length > 0 && data.stats.every((s: any) => s.resolved === s.responded)
+  const edLabel = respondedOnly ? 'Ednuva responded' : 'Ednuva resolved'
   const single = imp.period_from === imp.period_to
 
   async function link(agent: string, id: string) {
@@ -90,17 +96,19 @@ function Comparison({ imp, team, onChanged, onDeleted }: { imp: any; team: Profi
     <div className="space-y-6">
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
         <Stat label="Reported by assistants" value={totRep.toLocaleString()} hint="resolved chats on this site" />
-        <Stat label="Ednuva resolved" value={totEd.toLocaleString()} hint="linked assistants only" />
+        <Stat label={edLabel} value={totEd.toLocaleString()} hint="linked assistants only" />
         <Stat label="Difference" value={(totRep - totEd).toLocaleString()} tone={gap(totRep, totEd).tone === 'green' ? 'good' : gap(totRep, totEd).tone === 'amber' ? 'warn' : 'bad'} hint={`${gap(totRep, totEd).p}%`} />
         <Stat label="Assistants to check" value={flagged} tone={flagged ? 'warn' : 'good'} hint="more than 10% off" />
       </div>
       {single && <p className="text-xs text-slate-500">Tip: night-shift chats after midnight count on the next day in Ednuva but on the shift's start day here, so single-day numbers can differ a little. Weekly or monthly imports compare more fairly.</p>}
+      {data.past.rows.length > 0 && <p className="text-xs text-slate-500">Reported includes the totals of {data.past.period}, before this site was in use. Those came from Ednuva, so they match it.</p>}
+      {data.past.partial && <p className="text-xs text-slate-500">These dates cover only part of {data.past.partial}, before this site was in use. Those days are not in Reported, so it looks lower than Ednuva.</p>}
       <ErrorBox error={err} />
 
-      <Card title="Assistants" actions={<button className="btn-secondary !py-1" onClick={() => exportExcel(`ednuva-compare-${imp.period_from}-to-${imp.period_to}`, [{ name: 'Compare', rows: rows.map((r) => ({ Assistant: r.a.full_name, 'Reported (site)': r.reported, 'Ednuva resolved': r.ed ?? '', Difference: r.ed == null ? '' : r.reported - r.ed, 'Difference %': r.ed == null ? '' : gap(r.reported, r.ed).p, 'Ednuva responded': r.responded, "Students' rating": r.rating ?? '', 'Avg first response': r.first ?? '' })) }])}>Excel</button>}>
+      <Card title="Assistants" actions={<button className="btn-secondary !py-1" onClick={() => exportExcel(`ednuva-compare-${imp.period_from}-to-${imp.period_to}`, [{ name: 'Compare', rows: rows.map((r) => ({ Assistant: r.a.full_name, 'Reported (site)': r.reported, [edLabel]: r.ed ?? '', Difference: r.ed == null ? '' : r.reported - r.ed, 'Difference %': r.ed == null ? '' : gap(r.reported, r.ed).p, ...(respondedOnly ? {} : { 'Ednuva responded': r.responded }), "Students' rating": r.rating ?? '', 'Avg first response': r.first ?? '' })) }])}>Excel</button>}>
         <div className="overflow-x-auto">
           <table className="table w-full text-sm">
-            <thead><tr className="text-left text-slate-500"><th className="py-2">Assistant</th><th>Reported</th><th>Ednuva resolved</th><th>Difference</th><th>Ednuva responded</th><th>Students' rating</th><th>First response</th></tr></thead>
+            <thead><tr className="text-left text-slate-500"><th className="py-2">Assistant</th><th>Reported</th><th>{edLabel}</th><th>Difference</th>{!respondedOnly && <th>Ednuva responded</th>}<th>Students' rating</th><th>First response</th></tr></thead>
             <tbody>{rows.map((r) => {
               const g = r.ed == null ? null : gap(r.reported, r.ed)
               return (
@@ -109,7 +117,7 @@ function Comparison({ imp, team, onChanged, onDeleted }: { imp: any; team: Profi
                   <td>{r.reported}</td>
                   <td>{r.ed ?? <span className="text-slate-400">not on Ednuva file</span>}</td>
                   <td>{g ? <Badge tone={g.tone}>{g.diff > 0 ? '+' : ''}{g.diff} ({g.p > 0 ? '+' : ''}{g.p}%)</Badge> : '—'}</td>
-                  <td>{r.ed == null ? '—' : r.responded}</td>
+                  {!respondedOnly && <td>{r.ed == null ? '—' : r.responded}</td>}
                   <td>{r.rating ?? '—'}</td>
                   <td>{r.first ?? '—'}</td>
                 </tr>)
@@ -125,7 +133,7 @@ function Comparison({ imp, team, onChanged, onDeleted }: { imp: any; team: Profi
           <div className="space-y-2">{unlinked.map((s: any) => (
             <div key={s.agent_name} className="flex flex-wrap items-center gap-3 text-sm">
               <span className="w-56 font-medium">{s.agent_name}</span>
-              <span className="text-slate-500 w-40">{s.resolved} resolved · {s.avg_rating ?? '—'}★</span>
+              <span className="text-slate-500 w-40">{s.resolved} {respondedOnly ? 'responded' : 'resolved'} · {s.avg_rating ?? '—'}★</span>
               <select className="input !w-auto" defaultValue="" onChange={(e) => e.target.value && link(s.agent_name, e.target.value)}>
                 <option value="">Link to…</option>
                 {team.filter((p) => p.role !== 'manager' && p.active).map((p) => <option key={p.id} value={p.id}>{p.full_name}</option>)}
@@ -160,15 +168,19 @@ function UploadModal({ open, team, onClose, onSaved }: { open: boolean; team: Pr
     if (!rows?.length) return
     if (to < from) return setErr('The "To" date is before the "From" date.')
     setBusy(true); setErr(null)
-    // Same dates imported again replaces the old import.
-    await supabase.from('ednuva_imports').delete().eq('period_from', from).eq('period_to', to)
     const imp = await supabase.from('ednuva_imports').insert({ period_from: from, period_to: to, file_name: fileName, chats_received: meta.received ?? null, chats_responded: meta.responded ?? rows.reduce((s, r) => s + r.responded, 0) }).select('id').single()
     if (imp.error) { setBusy(false); return setErr(imp.error.message) }
     const seen = new Set<string>()
     const stats = matched.filter(({ r }) => !seen.has(r.agent_name) && seen.add(r.agent_name)).map(({ r, p }) => ({ import_id: imp.data.id, ...r, assistant_id: p?.id ?? null }))
     const ins = await supabase.from('ednuva_agent_stats').insert(stats)
+    if (ins.error) {
+      await supabase.from('ednuva_imports').delete().eq('id', imp.data.id)
+      setBusy(false); return setErr(ins.error.message)
+    }
+    // Same dates imported again replaces the old import, once the new one is saved.
+    const old = await supabase.from('ednuva_imports').delete().eq('period_from', from).eq('period_to', to).neq('id', imp.data.id)
     setBusy(false)
-    if (ins.error) return setErr(ins.error.message)
+    if (old.error) return setErr('Saved, but the older import for these dates could not be removed: ' + old.error.message)
     reset(); onSaved(imp.data.id, stats.length)
   }
 
