@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { supabase } from '../../lib/supabase'
 import { useAuth } from '../../lib/auth'
 import { byId, useLoad, useTeam } from '../../lib/hooks'
-import { Badge, Card, ErrorBox, Field, Loading, PageHeader, Success } from '../../lib/ui'
+import { Badge, Card, ErrorBox, Field, LoadError, Loading, PageHeader, Success } from '../../lib/ui'
 import { fmtDate, todayCairo, workMonthKey } from '../../lib/time'
 import { loadMonth, statsFor } from '../../lib/monthly'
 
@@ -19,7 +19,9 @@ export default function Evaluations() {
   const [month, setMonth] = useState(workMonthKey(todayCairo()))
   const [group, setGroup] = useState(me.role === 'supervisor' ? me.id : '')
   const [msg, setMsg] = useState<string | null>(null)
-  const { data, loading, reload } = useLoad(() => loadMonth(month), [month])
+  const { data, loading, error, reload } = useLoad(() => loadMonth(month), [month])
+  const failed = error ?? team.error
+  if (!loading && !team.loading && failed) return <LoadError error={failed} onRetry={() => { if (team.error) team.reload(); if (error) reload() }} />
   if (loading || team.loading || !data) return <Loading />
   const assistants = (team.data ?? []).filter((p) => p.role === 'assistant' && p.active && (!group || p.discussion_supervisor_id === group))
   const done = assistants.filter((a) => data.evals.some((e: any) => e.assistant_id === a.id)).length

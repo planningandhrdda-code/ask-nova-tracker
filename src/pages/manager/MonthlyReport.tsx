@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { byId, useLoad, useTeam } from '../../lib/hooks'
-import { Loading, PageHeader } from '../../lib/ui'
+import { LoadError, Loading, PageHeader } from '../../lib/ui'
 import { fmtDate, todayCairo, workMonthKey } from '../../lib/time'
 import { loadMonth, statsFor } from '../../lib/monthly'
 import { exportExcel } from '../../lib/export'
@@ -9,7 +9,9 @@ export default function MonthlyReport() {
   const team = useTeam()
   const people = byId(team.data)
   const [month, setMonth] = useState(workMonthKey(todayCairo()))
-  const { data, loading } = useLoad(() => loadMonth(month), [month])
+  const { data, loading, error, reload } = useLoad(() => loadMonth(month), [month])
+  const failed = error ?? team.error
+  if (!loading && !team.loading && failed) return <LoadError error={failed} onRetry={() => { if (team.error) team.reload(); if (error) reload() }} />
   if (loading || team.loading || !data) return <Loading />
   const sups = (team.data ?? []).filter((p) => p.role === 'supervisor' && p.active)
   // Active assistants + anyone (e.g. now inactive) who has reports or reviews in this month.

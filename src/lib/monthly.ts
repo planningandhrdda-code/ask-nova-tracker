@@ -17,6 +17,9 @@ export async function loadMonth(month: string) {
     ednuvaFor(from, to),
     loadPastTotals(from, to),
   ])
+  // A failed read must show as an error, not as missing numbers in the report.
+  const failed = [reps, revs, evals, lessons, disc].find((r) => r.error)
+  if (failed) throw failed.error
   return { month, from, to, reps: reps.data ?? [], revs: revs.data ?? [], evals: evals.data ?? [], lessons: lessons.data ?? [], disc: disc.data ?? [], ednuva, past }
 }
 
