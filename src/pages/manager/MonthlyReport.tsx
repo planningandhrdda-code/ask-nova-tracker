@@ -13,9 +13,11 @@ export default function MonthlyReport() {
   if (loading || team.loading || !data) return <Loading />
   const sups = (team.data ?? []).filter((p) => p.role === 'supervisor' && p.active)
   // Active assistants + anyone (e.g. now inactive) who has reports or reviews in this month.
-  const withData = new Set([...data.reps.map((r: any) => r.assistant_id), ...data.revs.map((r: any) => r.supervision_records?.assistant_id)])
+  const withData = new Set([...data.reps.map((r: any) => r.assistant_id), ...data.revs.map((r: any) => r.supervision_records?.assistant_id), ...data.past.rows.map((x) => x.assistant_id)])
   const assistants = (team.data ?? []).filter((p) => p.role === 'assistant' && (p.active || withData.has(p.id)))
   const all = assistants.map((a) => ({ a, s: statsFor(data, a.id) }))
+  // Chats from shared Ednuva accounts belong to the team, not to one assistant
+  const shared = data.past.rows.filter((x) => !x.assistant_id).reduce((n, x) => n + x.chats, 0)
   const top = [...all].sort((x, y) => y.s.responded - x.s.responded).slice(0, 10)
   const label = new Date(data.month + 'T12:00:00Z').toLocaleDateString('en-GB', { month: 'long', year: 'numeric' })
   const rows = all.map(({ a, s }) => ({ Assistant: a.full_name, Supervisor: people[a.discussion_supervisor_id ?? '']?.full_name ?? '', "Students' rating": s.studentRating ?? '', 'Ednuva resolved': s.ednuva?.resolved ?? '', 'Resolved chats': s.resolved,
@@ -40,10 +42,11 @@ export default function MonthlyReport() {
           <div className="grid grid-cols-3 md:grid-cols-5 print:grid-cols-5 gap-x-4 gap-y-6 mt-8 max-w-3xl mx-auto">
             <div><div className="text-3xl font-bold">{assistants.length}</div><div className="text-xs text-slate-500">Assistants</div></div>
             <div><div className="text-3xl font-bold">{sups.length}</div><div className="text-xs text-slate-500">Supervisors</div></div>
-            <div><div className="text-3xl font-bold">{all.reduce((n, x) => n + x.s.responded, 0).toLocaleString()}</div><div className="text-xs text-slate-500">Resolved chats</div></div>
-            <div><div className="text-3xl font-bold">{data.revs.length.toLocaleString()}</div><div className="text-xs text-slate-500">Reviewed chats</div></div>
+            <div><div className="text-3xl font-bold">{(all.reduce((n, x) => n + x.s.responded, 0) + shared).toLocaleString()}</div><div className="text-xs text-slate-500">Resolved chats</div></div>
+            <div><div className="text-3xl font-bold">{(data.revs.length + data.past.total).toLocaleString()}</div><div className="text-xs text-slate-500">Reviewed chats</div></div>
             <div><div className="text-3xl font-bold">{(() => { const r = all.map((x) => Number(x.s.studentRating)).filter((v) => v > 0); return r.length ? (r.reduce((a, b) => a + b, 0) / r.length).toFixed(2) : '—' })()}</div><div className="text-xs text-slate-500">Avg students' rating</div></div>
           </div>
+          {data.past.total > 0 && <p className="mt-6 text-xs text-slate-500">Resolved and reviewed chats include {data.past.total.toLocaleString()} from {data.past.period}, before the tracker was in use.</p>}
         </section>
         <section className="card p-6 print:break-after-page print:shadow-none">
           <h2 className="text-xl font-bold mb-4">Teams overview</h2>

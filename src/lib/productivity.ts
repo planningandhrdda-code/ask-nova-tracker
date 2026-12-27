@@ -1,5 +1,6 @@
 import { fetchAll } from './fetchAll'
 import { supabase, type Profile } from './supabase'
+import { loadPastTotals } from './pastTotals'
 import { loadRange, rankSupervisors, supervisorTotals } from './supervision'
 import { addDays, cairoParts, currentShift, fmtDate, workDayOf } from './time'
 
@@ -20,7 +21,7 @@ const HOURS = [9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 0, 1, 
 export const hourLabel = (h: number) => `${h % 12 || 12} ${h < 12 ? 'AM' : 'PM'}`
 export const hourRange = (h: number, n = 1) => `${hourLabel(h)} – ${hourLabel((h + n) % 24)}`
 
-const FIRST_DAY = '2026-12-17'   // first day with data in the tracker
+const FIRST_DAY = '2026-12-17'   // first day the tracker was in use
 const round1 = (n: number) => Math.round(n * 10) / 10
 export const share = (a: number, b: number) => (b ? Math.round((a / b) * 100) : 0)
 const sum = <T,>(xs: T[], f: (x: T) => number) => xs.reduce((t, x) => t + f(x), 0)
@@ -55,7 +56,7 @@ async function loadSupervision(from: string, to: string) {
 export async function loadProductivity(from: string, to: string, manager: boolean) {
   const len = Math.round((Date.parse(to) - Date.parse(from)) / 864e5) + 1
   const pFrom = addDays(from, -len), pTo = addDays(from, -1)
-  const [now, before, hours, reviews, sessions, lessons, supervision] = await Promise.all([
+  const [now, before, hours, reviews, sessions, lessons, supervision, past] = await Promise.all([
     loadReports(from, to),
     pFrom >= FIRST_DAY ? loadReports(pFrom, pTo) : null,
     fetchAll((a, b) => supabase.rpc('productivity_hours', { p_from: from, p_to: to }).order('work_date').order('hour').range(a, b)),
@@ -64,10 +65,11 @@ export async function loadProductivity(from: string, to: string, manager: boolea
     supabase.from('discussion_sessions').select('id, supervisor_id, lesson_id, title, held_at, status, discussion_attendance(assistant_id, attended, participation, note)').gte('held_at', `${from}T00:00:00+02:00`).order('held_at').limit(1000),
     supabase.from('lessons').select('id, title').gte('released_on', from).lte('released_on', to),
     manager ? loadSupervision(from, to) : null,
+    loadPastTotals(from, to),
   ])
   const failed = hours.error ?? reviews.error ?? sessions.error ?? lessons.error
   if (failed) throw failed
-  return { from, to, ...now, before: before && { from: pFrom, to: pTo, reports: before.reports }, hours: hours.data as { work_date: string; hour: number; chats: number }[], reviews: reviews.data as Reviews[], sessions: sessions.data as any[], lessons: lessons.data as { id: string; title: string }[], supervision }
+  return { from, to, ...now, before: before && { from: pFrom, to: pTo, reports: before.reports }, hours: hours.data as { work_date: string; hour: number; chats: number }[], reviews: reviews.data as Reviews[], past, sessions: sessions.data as any[], lessons: lessons.data as { id: string; title: string }[], supervision }
 }
 export type ProductivityData = Awaited<ReturnType<typeof loadProductivity>>
 
@@ -75,7 +77,8 @@ export type ProductivityData = Awaited<ReturnType<typeof loadProductivity>>
 export function analyse(d: ProductivityData, team: Profile[]) {
   const people = Object.fromEntries(team.map((p) => [p.id, p])) as Record<string, Profile>
   const name = (id: string) => people[id]?.full_name ?? 'Unknown'
-  const total = sum(d.reports, (r) => r.chats_resolved)
+  const tracked = sum(d.reports, (r) => r.chats_resolved)
+  const total = tracked + d.past.total
 
   // Today is still moving, so it is left out of the averages (unless it is all we have).
   const allDays = [...new Set(d.reports.map((r) => r.work_date))].sort()
@@ -87,6 +90,15 @@ export function analyse(d: ProductivityData, team: Profile[]) {
   // ---- chat types
   const key = (x: { assistant_id: string; work_date: string; shift: string }) => `${x.assistant_id}|${x.work_date}|${x.shift}`
   const revOf = new Map(d.reviews.map((r) => [key(r), r]))
+  // Totals from before the tracker was in use count in the chats and their types, never in days, hours, shifts or averages.
+  const past = d.past
+  const pastMix = (xs: typeof past.rows): Mix => ({ academic: sum(xs, (x) => x.academic), exam: 0, other: sum(xs, (x) => x.other), notReviewed: 0 })
+  const addMix = (a: Mix, b: Mix): Mix => ({ academic: a.academic + b.academic, exam: a.exam + b.exam, other: a.other + b.other, notReviewed: a.notReviewed + b.notReviewed })
+  const shared = sum(past.rows.filter((x) => !x.assistant_id), (x) => x.chats)
+  const pastNote = past.total ? `The totals include ${past.total.toLocaleString('en-US')} chats from ${past.period}, before the tracker was in use. Their types are an estimate: ${share(sum(past.rows, (x) => x.academic), past.total)}% academic, ${share(sum(past.rows, (x) => x.other), past.total)}% other.`
+      + ` They have no day or shift, so they are not in the days, hours, shifts or averages.${shared ? ` ${shared} of them came from shared accounts, so they are in the team total only.` : ''}`
+    : past.partial ? `The chats of ${past.partial} are not included: they are one total for the whole period, so choose dates that cover all of it.` : null
+
   const mixOf = (rs: Report[]): Mix => {
     const m: Mix = { academic: 0, exam: 0, other: 0, notReviewed: 0 }
     for (const r of rs) {
@@ -96,7 +108,7 @@ export function analyse(d: ProductivityData, team: Profile[]) {
     }
     return m
   }
-  const mix = mixOf(d.reports)
+  const mix = addMix(mixOf(d.reports), pastMix(past.rows))
   const mixTotal = mix.academic + mix.exam + mix.other + mix.notReviewed
 
   // ---- days
@@ -135,20 +147,21 @@ export function analyse(d: ProductivityData, team: Profile[]) {
   const rows = assistants.map((p) => {
     const rs = d.reports.filter((r) => r.assistant_id === p.id)
     const rv = d.reviews.filter((r) => r.assistant_id === p.id)
-    const resolved = sum(rs, (r) => r.chats_resolved), scores = sum(rv, (r) => r.score_n)
-    const m = mixOf(rs)
+    const old = past.rows.filter((x) => x.assistant_id === p.id)
+    const onShift = sum(rs, (r) => r.chats_resolved), resolved = onShift + sum(old, (x) => x.chats), scores = sum(rv, (r) => r.score_n)
+    const m = addMix(mixOf(rs), pastMix(old))
     return {
       p, shifts: rs.length, morning: rs.filter((r) => r.shift === 'morning').length, night: rs.filter((r) => r.shift === 'night').length,
-      resolved, share: share(resolved, total), live: rs.some((r) => r.live), avg: rs.length ? Math.round(resolved / rs.length) : 0,
+      resolved, share: share(resolved, total), live: rs.some((r) => r.live), avg: rs.length ? Math.round(onShift / rs.length) : 0,
       quality: scores ? round1(sum(rv, (r) => r.score_sum) / scores) : 0, mix: m, reviewed: m.academic + m.exam + m.other,
       group: people[p.discussion_supervisor_id ?? '']?.full_name ?? '',
     }
-  }).filter((r) => r.shifts || r.p.active)
+  }).filter((r) => r.shifts || r.resolved || r.p.active)
   const worked = rows.filter((r) => r.shifts > 0)
   const byName = (a: { p: Profile }, b: { p: Profile }) => a.p.full_name.localeCompare(b.p.full_name)
   // Online assistants only, as the manager asked.
   const topShifts = worked.filter((r) => r.p.category === 'online').sort((a, b) => b.shifts - a.shifts || b.resolved - a.resolved || byName(a, b)).slice(0, 5)
-  const topResolved = [...worked].sort((a, b) => b.resolved - a.resolved || byName(a, b)).slice(0, 5)
+  const topResolved = rows.filter((r) => r.resolved).sort((a, b) => b.resolved - a.resolved || byName(a, b)).slice(0, 5)
 
   // ---- comparisons (average per shift, so a bigger team does not win just by size)
   const cmp = (label: string, f: (r: Report) => boolean, color: string) => { const rs = d.reports.filter(f); const t = sum(rs, (r) => r.chats_resolved); return { name: label, total: t, shifts: rs.length, perShift: rs.length ? Math.round(t / rs.length) : 0, color } }
@@ -195,12 +208,12 @@ export function analyse(d: ProductivityData, team: Profile[]) {
 
   const reviewed = mixTotal - mix.notReviewed
   const quality = (() => { const n = sum(d.reviews, (r) => r.score_n); return n ? round1(sum(d.reviews, (r) => r.score_sum) / n) : 0 })()
-  const perShift = d.reports.length ? Math.round(total / d.reports.length) : 0
+  const perShift = d.reports.length ? Math.round(tracked / d.reports.length) : 0
 
   // ---- the story in words
   const findings: { title: string; text: string }[] = []
   if (total) {
-    findings.push({ title: 'Volume', text: `The team resolved ${total.toLocaleString('en-US')} chats in ${d.reports.length} assistant shifts: ${dayAvg} a day and ${perShift} per shift on average.${change ? ` The daily average is ${change.pct === 0 ? 'the same as' : `${Math.abs(change.pct)}% ${change.pct > 0 ? 'higher' : 'lower'} than`} ${fmtDate(change.from)} – ${fmtDate(change.to)} (${change.avg} a day).` : ''}` })
+    findings.push({ title: 'Volume', text: `The team resolved ${total.toLocaleString('en-US')} chats.${d.reports.length ? ` ${past.total ? `${tracked.toLocaleString('en-US')} of them were` : 'They were'} in ${d.reports.length} assistant shifts: ${dayAvg} a day and ${perShift} per shift on average.` : ''}${change ? ` The daily average is ${change.pct === 0 ? 'the same as' : `${Math.abs(change.pct)}% ${change.pct > 0 ? 'higher' : 'lower'} than`} ${fmtDate(change.from)} – ${fmtDate(change.to)} (${change.avg} a day).` : ''}` })
     if (reviewed) {
       const top = CHAT_PARTS.slice(0, 3).reduce((b, x) => (mix[x.key] > mix[b.key] ? x : b), CHAT_PARTS[0] as (typeof CHAT_PARTS)[number])
       findings.push({ title: 'Chat types', text: `${top.label} is the biggest type: ${share(mix[top.key], reviewed)}% of the reviewed chats. ${mix.notReviewed ? `${mix.notReviewed.toLocaleString('en-US')} chats (${share(mix.notReviewed, mixTotal)}%) are not reviewed yet, so their type is not known.` : 'Every resolved chat has been reviewed.'}` })
@@ -209,7 +222,7 @@ export function analyse(d: ProductivityData, team: Profile[]) {
     if (peakHour && peakWindow) findings.push({ title: 'Peak hours', text: `Chats peak at ${hourRange(peakHour.hour)} (about ${peakHour.avg} a day). The strongest three hours are ${hourRange(peakWindow.hour, 3)}, with ${share(peakWindow.chats, hourTotal)}% of all chats.` })
     if (topResolved[0]) {
       const a = topResolved[0], b = topShifts[0], five = sum(topResolved, (x) => x.resolved)
-      findings.push({ title: 'People', text: `${a.p.full_name} resolved the most chats (${a.resolved}).${b ? ` Among online assistants, ${b.p.full_name} worked the most shifts (${b.shifts}).` : ''}${worked.length > 5 ? ` The top five resolved ${share(five, total)}% of all chats.` : ''}` })
+      findings.push({ title: 'People', text: `${a.p.full_name} resolved the most chats (${a.resolved}).${b ? ` Among online assistants, ${b.p.full_name} worked the most shifts (${b.shifts}).` : ''}${topResolved.length === 5 ? ` The top five resolved ${share(five, total)}% of all chats.` : ''}` })
     }
   }
 
@@ -240,7 +253,7 @@ export function analyse(d: ProductivityData, team: Profile[]) {
   const lowCov = (ranking ?? []).filter((x) => x.coverage != null && x.coverage < 75)
   if (lowCov.length) actions.push({ title: 'Low review coverage', text: `Reviewed less than 75% of the resolved chats on their shifts: ${lowCov.map((x) => `${x.p.full_name} (${x.coverage}%)`).join(', ')}.` })
 
-  return { discussions, ranking, from: d.from, to: d.to, total, perShift, dayAvg, days, submitted: d.submitted, live: d.live, reports: d.reports, name, active: worked.length, reviewed, quality, mix, mixTotal, daily, weekdays, topWeekday, topDate,
+  return { pastNote, discussions, ranking, from: d.from, to: d.to, total, perShift, dayAvg, days, submitted: d.submitted, live: d.live, reports: d.reports, name, active: worked.length, reviewed, quality, mix, mixTotal, daily, weekdays, topWeekday, topDate,
     hours, hourTotal, peakHour, peakWindow, heat, heatHours: HOURS, heatMax, rows, topShifts, topResolved, compare, change, findings, actions }
 }
 export type Analysis = ReturnType<typeof analyse>
