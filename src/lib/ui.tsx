@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react'
+import { RefreshCw } from 'lucide-react'
 import { chatTypeCounts } from './coverage'
 
 export function PageHeader({ title, subtitle, actions }: { title: ReactNode; subtitle?: ReactNode; actions?: ReactNode }) {
@@ -55,6 +56,7 @@ export const Loading = () => <div className="text-sm text-slate-400 py-6 text-ce
 export const ErrorBox = ({ error }: { error: string | null }) => error ? <div className="rounded-lg bg-rose-50 text-rose-700 text-sm px-3 py-2 my-2">{error}</div> : null
 /** Shown in place of a page whose data could not be loaded. */
 export const LoadError = ({ error, onRetry }: { error: string; onRetry: () => void }) => <div className="card p-6 text-center"><ErrorBox error={`Could not load this page: ${error}`} /><button className="btn-primary mt-2" onClick={onRetry}>Try again</button></div>
+export const RefreshButton = ({ busy, onClick }: { busy: boolean; onClick: () => void }) => <button className="btn-secondary" disabled={busy} onClick={onClick}><RefreshCw size={16} className={busy ? 'animate-spin' : ''} /> {busy ? 'Refreshing…' : 'Refresh'}</button>
 export const Success = ({ children }: { children: ReactNode }) => <div className="rounded-lg bg-emerald-50 text-emerald-700 text-sm px-3 py-2 my-2">{children}</div>
 
 export function Field({ label, children, hint }: { label: string; children: ReactNode; hint?: string }) {
