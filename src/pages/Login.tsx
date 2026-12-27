@@ -27,7 +27,7 @@ export default function Login() {
     <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-brand-50 via-white to-lime-50 p-4">
       <form onSubmit={submit} className="card w-full max-w-sm p-8 space-y-5">
         <div className="text-center">
-          <img src={import.meta.env.BASE_URL + "favicon.svg"} className="h-12 w-12 mx-auto" />
+          <img src={import.meta.env.BASE_URL + "favicon.svg?v=2"} className="h-12 w-12 mx-auto" />
           <h1 className="text-xl font-bold mt-3">Ask Nova Team Tracker</h1>
           <p className="text-sm text-slate-500">Daif Academy · Academic Support</p>
         </div>

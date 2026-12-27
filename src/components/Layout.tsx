@@ -99,7 +99,7 @@ export default function Layout() {
     <div className="min-h-screen lg:flex">
       <aside className={`print:hidden fixed inset-y-0 left-0 z-40 w-64 flex flex-col bg-white border-r border-slate-200 transform transition lg:translate-x-0 lg:sticky lg:top-0 lg:h-screen lg:shrink-0 ${open ? 'translate-x-0' : '-translate-x-full'}`}>
         <div className="flex shrink-0 items-center gap-2 px-5 h-16 border-b border-slate-100">
-          <img src={import.meta.env.BASE_URL + "favicon.svg"} className="h-8 w-8" />
+          <img src={import.meta.env.BASE_URL + "favicon.svg?v=2"} className="h-8 w-8" />
           <div>
             <div className="font-bold text-slate-900 leading-tight">Ask Nova</div>
             <div className="text-xs text-slate-400">Team Tracker</div>
