@@ -1,6 +1,6 @@
 -- Chat totals from before the tracker was in use (taken from Ednuva's KPI export). They are one number per assistant for a
 -- whole period: no day and no shift. Nobody recorded the chat types: they count as reviewed, academic_pct of the total
--- academic and the rest other. assistant_id is empty for shared Ednuva accounts, which count for the team only.
+-- academic and the rest other. assistant_id is whoever answered them (it can be a supervisor), empty when unknown.
 create table if not exists public.past_totals (
   id uuid primary key default gen_random_uuid(),
   period_from date not null,

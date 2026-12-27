@@ -94,9 +94,12 @@ export function analyse(d: ProductivityData, team: Profile[]) {
   const past = d.past
   const pastMix = (xs: typeof past.rows): Mix => ({ academic: sum(xs, (x) => x.academic), exam: 0, other: sum(xs, (x) => x.other), notReviewed: 0 })
   const addMix = (a: Mix, b: Mix): Mix => ({ academic: a.academic + b.academic, exam: a.exam + b.exam, other: a.other + b.other, notReviewed: a.notReviewed + b.notReviewed })
-  const shared = sum(past.rows.filter((x) => !x.assistant_id), (x) => x.chats)
+  // Chats answered by a supervisor (or an account nobody is linked to) come last, under the assistants
+  const supervisorChats = past.rows.filter((x) => people[x.assistant_id ?? '']?.role !== 'assistant')
+    .map((x) => ({ key: x.agent_name, name: people[x.assistant_id ?? '']?.full_name ?? x.agent_name, resolved: x.chats, share: share(x.chats, total), mix: pastMix([x]) }))
+    .sort((a, b) => b.resolved - a.resolved)
   const pastNote = past.total ? `The totals include ${past.total.toLocaleString('en-US')} chats from ${past.period}, before the tracker was in use. Their types are an estimate: ${share(sum(past.rows, (x) => x.academic), past.total)}% academic, ${share(sum(past.rows, (x) => x.other), past.total)}% other.`
-      + ` They have no day or shift, so they are not in the days, hours, shifts or averages.${shared ? ` ${shared} of them came from shared accounts, so they are in the team total only.` : ''}`
+      + ` They have no day or shift, so they are not in the days, hours, shifts or averages.`
     : past.partial ? `The chats of ${past.partial} are not included: they are one total for the whole period, so choose dates that cover all of it.` : null
 
   const mixOf = (rs: Report[]): Mix => {
@@ -253,7 +256,7 @@ export function analyse(d: ProductivityData, team: Profile[]) {
   const lowCov = (ranking ?? []).filter((x) => x.coverage != null && x.coverage < 75)
   if (lowCov.length) actions.push({ title: 'Low review coverage', text: `Reviewed less than 75% of the resolved chats on their shifts: ${lowCov.map((x) => `${x.p.full_name} (${x.coverage}%)`).join(', ')}.` })
 
-  return { pastNote, discussions, ranking, from: d.from, to: d.to, total, perShift, dayAvg, days, submitted: d.submitted, live: d.live, reports: d.reports, name, active: worked.length, reviewed, quality, mix, mixTotal, daily, weekdays, topWeekday, topDate,
+  return { pastNote, supervisorChats, discussions, ranking, from: d.from, to: d.to, total, perShift, dayAvg, days, submitted: d.submitted, live: d.live, reports: d.reports, name, active: worked.length, reviewed, quality, mix, mixTotal, daily, weekdays, topWeekday, topDate,
     hours, hourTotal, peakHour, peakWindow, heat, heatHours: HOURS, heatMax, rows, topShifts, topResolved, compare, change, findings, actions }
 }
 export type Analysis = ReturnType<typeof analyse>

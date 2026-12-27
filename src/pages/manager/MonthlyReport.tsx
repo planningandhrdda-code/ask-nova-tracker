@@ -16,8 +16,8 @@ export default function MonthlyReport() {
   const withData = new Set([...data.reps.map((r: any) => r.assistant_id), ...data.revs.map((r: any) => r.supervision_records?.assistant_id), ...data.past.rows.map((x) => x.assistant_id)])
   const assistants = (team.data ?? []).filter((p) => p.role === 'assistant' && (p.active || withData.has(p.id)))
   const all = assistants.map((a) => ({ a, s: statsFor(data, a.id) }))
-  // Chats from shared Ednuva accounts belong to the team, not to one assistant
-  const shared = data.past.rows.filter((x) => !x.assistant_id).reduce((n, x) => n + x.chats, 0)
+  // Chats answered by supervisors: in the team total, listed at the very end
+  const others = data.past.rows.filter((x) => people[x.assistant_id ?? '']?.role !== 'assistant').sort((x, y) => y.chats - x.chats)
   const top = [...all].sort((x, y) => y.s.responded - x.s.responded).slice(0, 10)
   const label = new Date(data.month + 'T12:00:00Z').toLocaleDateString('en-GB', { month: 'long', year: 'numeric' })
   const rows = all.map(({ a, s }) => ({ Assistant: a.full_name, Supervisor: people[a.discussion_supervisor_id ?? '']?.full_name ?? '', "Students' rating": s.studentRating ?? '', 'Ednuva resolved': s.ednuva?.resolved ?? '', 'Resolved chats': s.resolved,
@@ -42,7 +42,7 @@ export default function MonthlyReport() {
           <div className="grid grid-cols-3 md:grid-cols-5 print:grid-cols-5 gap-x-4 gap-y-6 mt-8 max-w-3xl mx-auto">
             <div><div className="text-3xl font-bold">{assistants.length}</div><div className="text-xs text-slate-500">Assistants</div></div>
             <div><div className="text-3xl font-bold">{sups.length}</div><div className="text-xs text-slate-500">Supervisors</div></div>
-            <div><div className="text-3xl font-bold">{(all.reduce((n, x) => n + x.s.responded, 0) + shared).toLocaleString()}</div><div className="text-xs text-slate-500">Resolved chats</div></div>
+            <div><div className="text-3xl font-bold">{(all.reduce((n, x) => n + x.s.responded, 0) + others.reduce((n, x) => n + x.chats, 0)).toLocaleString()}</div><div className="text-xs text-slate-500">Resolved chats</div></div>
             <div><div className="text-3xl font-bold">{(data.revs.length + data.past.total).toLocaleString()}</div><div className="text-xs text-slate-500">Reviewed chats</div></div>
             <div><div className="text-3xl font-bold">{(() => { const r = all.map((x) => Number(x.s.studentRating)).filter((v) => v > 0); return r.length ? (r.reduce((a, b) => a + b, 0) / r.length).toFixed(2) : '—' })()}</div><div className="text-xs text-slate-500">Avg students' rating</div></div>
           </div>
@@ -70,6 +70,9 @@ export default function MonthlyReport() {
         <section className="card p-6 print:shadow-none">
           <h2 className="text-xl font-bold mb-4">Top 10 assistants (resolved chats)</h2>
           <ol className="space-y-2">{top.map(({ a, s }, i) => <li key={a.id} className="flex justify-between border-b border-dotted border-slate-300 pb-1"><span><b>{i + 1}.</b> {a.full_name}</span><b>{s.responded}</b></li>)}</ol>
+          {others.length > 0 && <>
+            <h3 className="mt-6 mb-2 font-semibold">Supervisors who answered chats</h3>
+            <ul className="space-y-2">{others.map((x) => <li key={x.agent_name} className="flex justify-between border-b border-dotted border-slate-300 pb-1"><span>{people[x.assistant_id ?? '']?.full_name ?? x.agent_name}</span><b>{x.chats}</b></li>)}</ul></>}
         </section>
       </div>
     </>
