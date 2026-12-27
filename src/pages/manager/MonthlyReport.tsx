@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { byId, useLoad, useTeam } from '../../lib/hooks'
-import { Loading, PageHeader } from '../../lib/ui'
+import { ErrorBox, LoadError, Loading, PageHeader, RefreshButton } from '../../lib/ui'
 import { fmtDate, todayCairo, workMonthKey } from '../../lib/time'
 import { loadMonth, statsFor } from '../../lib/monthly'
 import { exportExcel } from '../../lib/export'
@@ -9,8 +9,12 @@ export default function MonthlyReport() {
   const team = useTeam()
   const people = byId(team.data)
   const [month, setMonth] = useState(workMonthKey(todayCairo()))
-  const { data, loading } = useLoad(() => loadMonth(month), [month])
-  if (loading || team.loading || !data) return <Loading />
+  const { data, loading, error, reload } = useLoad(() => loadMonth(month), [month])
+  const failed = error ?? team.error
+  const busy = loading || team.loading
+  const refresh = () => { team.reload(); reload() }
+  // Refreshing the same month keeps the page on screen; the first load and a new month show the loading screen.
+  if (!team.data || data?.month !== month) return failed && !busy ? <LoadError error={failed} onRetry={refresh} /> : <Loading />
   const sups = (team.data ?? []).filter((p) => p.role === 'supervisor' && p.active)
   // Active assistants + anyone (e.g. now inactive) who has reports or reviews in this month.
   const withData = new Set([...data.reps.map((r: any) => r.assistant_id), ...data.revs.map((r: any) => r.supervision_records?.assistant_id), ...data.past.rows.map((x) => x.assistant_id)])
@@ -29,10 +33,12 @@ export default function MonthlyReport() {
     <>
       <div className="print:hidden"><PageHeader title="Monthly Team Report" subtitle="Built automatically from reports, reviews, discussions and supervisors' evaluations."
         actions={<>
-          <input type="month" className="input !w-auto" value={month.slice(0, 7)} onChange={(e) => setMonth(e.target.value + '-01')} />
+          <RefreshButton busy={busy} onClick={refresh} />
+          <input type="month" className="input !w-auto" value={month.slice(0, 7)} onChange={(e) => { if (e.target.value) setMonth(e.target.value + '-01') }} />
           <button className="btn-secondary" onClick={() => exportExcel(`team-report-${month.slice(0, 7)}`, [{ name: 'Assistants', rows }])}>Export Excel</button>
           <button className="btn-primary" onClick={() => window.print()}>Print / Save PDF</button>
-        </>} /></div>
+        </>} />
+        {!busy && <ErrorBox error={failed && `Could not refresh: ${failed}`} />}</div>
       <div className="space-y-6 print:space-y-0">
         <section className="card p-10 text-center print:break-after-page print:shadow-none print:border-0">
           <div className="text-sm tracking-widest text-brand-700 font-semibold">ASK NOVA · DAIF ACADEMY</div>

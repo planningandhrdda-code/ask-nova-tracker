@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { supabase } from '../../lib/supabase'
 import { useAuth } from '../../lib/auth'
 import { byId, useLoad, useTeam } from '../../lib/hooks'
-import { Badge, Card, ErrorBox, Field, Loading, PageHeader, Success } from '../../lib/ui'
+import { Badge, Card, ErrorBox, Field, LoadError, Loading, PageHeader, RefreshButton, Success } from '../../lib/ui'
 import { fmtDate, todayCairo, workMonthKey } from '../../lib/time'
 import { loadMonth, statsFor } from '../../lib/monthly'
 
@@ -19,17 +19,23 @@ export default function Evaluations() {
   const [month, setMonth] = useState(workMonthKey(todayCairo()))
   const [group, setGroup] = useState(me.role === 'supervisor' ? me.id : '')
   const [msg, setMsg] = useState<string | null>(null)
-  const { data, loading, reload } = useLoad(() => loadMonth(month), [month])
-  if (loading || team.loading || !data) return <Loading />
+  const { data, loading, error, reload } = useLoad(() => loadMonth(month), [month])
+  const failed = error ?? team.error
+  const busy = loading || team.loading
+  const refresh = () => { team.reload(); reload() }
+  // Refreshing the same month keeps the page on screen; the first load and a new month show the loading screen.
+  if (!team.data || data?.month !== month) return failed && !busy ? <LoadError error={failed} onRetry={refresh} /> : <Loading />
   const assistants = (team.data ?? []).filter((p) => p.role === 'assistant' && p.active && (!group || p.discussion_supervisor_id === group))
   const done = assistants.filter((a) => data.evals.some((e: any) => e.assistant_id === a.id)).length
   return (
     <>
       <PageHeader title="Monthly Evaluations" subtitle={`${fmtDate(data.from)} – ${fmtDate(data.to)} · ${done}/${assistants.length} evaluated. Numbers are filled automatically; write your notes and the students' rating.`}
         actions={<>
-          <input type="month" className="input !w-auto" value={month.slice(0, 7)} onChange={(e) => setMonth(e.target.value + '-01')} />
+          <RefreshButton busy={busy} onClick={refresh} />
+          <input type="month" className="input !w-auto" value={month.slice(0, 7)} onChange={(e) => { if (e.target.value) setMonth(e.target.value + '-01') }} />
           <select className="input !w-auto" value={group} onChange={(e) => setGroup(e.target.value)}><option value="">All groups</option>{team.data?.filter((p) => p.role === 'supervisor').map((s) => <option key={s.id} value={s.id}>{s.full_name}'s group</option>)}</select>
         </>} />
+      {!busy && <ErrorBox error={failed && `Could not refresh: ${failed}`} />}
       {msg && <Success>{msg}</Success>}
       <div className="space-y-6">{assistants.map((a) => <EvalCard key={a.id + month} a={a} month={data.month} stats={statsFor(data, a.id)} supName={people[a.discussion_supervisor_id ?? '']?.full_name} onSaved={() => { setMsg(`Saved ${a.full_name}.`); reload() }} />)}</div>
     </>
@@ -38,11 +44,15 @@ export default function Evaluations() {
 
 function EvalCard({ a, month, stats, supName, onSaved }: any) {
   const e = stats.evaluation ?? {}
-  const [v, setV] = useState<any>({ student_rating: e.student_rating ?? '', ...Object.fromEntries(FIELDS.map(([k]) => [k, e[k] ?? ''])) })
+  const saved = () => ({ student_rating: e.student_rating ?? '', ...Object.fromEntries(FIELDS.map(([k]) => [k, e[k] ?? ''])) })
+  const [v, setV] = useState<any>(saved)
+  const [version, setVersion] = useState(e.updated_at)
   const [err, setErr] = useState<string | null>(null)
   const [open, setOpen] = useState(false)
+  // Someone may have saved this evaluation since the form was last filled: open it with the newest text.
+  const toggle = () => { if (!open && e.updated_at !== version) { setV(saved()); setVersion(e.updated_at) } setOpen(!open) }
   return (
-    <Card title={<span>{a.full_name} {stats.evaluation ? <Badge tone="green">Evaluated</Badge> : <Badge tone="amber">Pending</Badge>}</span>} actions={<button className="text-sm text-brand-700 underline" onClick={() => setOpen(!open)}>{open ? 'Close' : 'Write evaluation'}</button>}>
+    <Card title={<span>{a.full_name} {stats.evaluation ? <Badge tone="green">Evaluated</Badge> : <Badge tone="amber">Pending</Badge>}</span>} actions={<button className="text-sm text-brand-700 underline" onClick={toggle}>{open ? 'Close' : 'Write evaluation'}</button>}>
       <div className="grid grid-cols-3 md:grid-cols-7 gap-3 text-sm">
         <Mini label="Resolved chats" value={stats.resolved} /><Mini label="Shifts/week" value={stats.shiftsPerWeek} />
         <Mini label="Quality (1-5)" value={stats.quality || '—'} /><Mini label="Discussions" value={stats.discussion} /><Mini label="Lessons watched" value={stats.lessonsWatched} />

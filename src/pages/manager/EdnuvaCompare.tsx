@@ -2,7 +2,7 @@ import { fetchAll } from '../../lib/fetchAll'
 import { useMemo, useState } from 'react'
 import { supabase, type Profile } from '../../lib/supabase'
 import { useLoad, useTeam } from '../../lib/hooks'
-import { Badge, Card, Empty, ErrorBox, Field, Loading, Modal, PageHeader, Stat, Success } from '../../lib/ui'
+import { Badge, Card, Empty, ErrorBox, Field, Loading, Modal, PageHeader, RefreshButton, Stat, Success } from '../../lib/ui'
 import { addDays, fmtDate, todayCairo } from '../../lib/time'
 import { matchAgent, parseFile, parseText, type AgentRow, type Meta } from '../../lib/ednuva'
 import { exportExcel } from '../../lib/export'
@@ -39,6 +39,7 @@ export default function EdnuvaCompare() {
           {list.length > 0 && <select className="input !w-auto" value={current?.id ?? ''} onChange={(e) => setSel(e.target.value)}>
             {list.map((i: any) => <option key={i.id} value={i.id}>{i.period_from === i.period_to ? fmtDate(i.period_from) : `${fmtDate(i.period_from)} → ${fmtDate(i.period_to)}`}</option>)}
           </select>}
+          <RefreshButton busy={false} onClick={() => { setMsg(null); team.reload(); imports.reload() }} />
           <button className="btn-primary" onClick={() => setUpload(true)}>Import Ednuva KPIs</button>
         </>} />
       {msg && <Success>{msg}</Success>}
