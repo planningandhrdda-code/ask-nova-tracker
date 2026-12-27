@@ -32,7 +32,7 @@ export default function AssistantToday() {
     const disc = lesson.data && me.discussion_supervisor_id ? (await supabase.from('discussion_sessions').select('*, discussion_attendance(assistant_id, attended), profiles:supervisor_id(full_name)')
       .eq('lesson_id', lesson.data.id).eq('supervisor_id', me.discussion_supervisor_id).order('held_at')).data ?? [] : []
     return { att: att.data, rep: rep.data, sched: sched.data ?? [], recs: realRecs(recs.data), lesson: lesson.data, month: month.data ?? [], disc }
-  }, [workDate, shift])
+  }, [workDate, shift], { cache: 'today', strict: true })
 
 
   // Re-render every minute so the check-in box follows the clock (e.g. Morning closes at 6 PM).

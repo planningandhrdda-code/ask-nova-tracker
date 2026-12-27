@@ -15,7 +15,7 @@ export default function Notifications() {
     const { data, error } = await supabase.from('notifications').select('*').eq('user_id', profile!.id).is('deleted_at', null).order('created_at', { ascending: false }).limit(200)
     if (error) throw error
     return data
-  })
+  }, [], { cache: 'notifications' })
   // Deleting only hides the row (deleted_at): the row itself stops the same reminder from being sent again.
   async function run(which: 'read' | 'delete-one' | 'delete-read' | 'delete-all', id?: string) {
     const now = new Date().toISOString()

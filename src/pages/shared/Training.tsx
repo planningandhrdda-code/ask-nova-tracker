@@ -41,7 +41,7 @@ export default function Training() {
     const err = p.error || m.error || i.error || g.error || n.error
     if (err) throw err
     return { plans: p.data as Plan[], members: m.data as { plan_id: string; trainee_id: string }[], items: i.data as Item[], progress: g.data as Prog[], notes: n.data as Note[] }
-  })
+  }, [], { cache: 'training' })
   const [sel, setSel] = useState<string | null>(null)
   const [editPlan, setEditPlan] = useState<Partial<Plan> | null>(null)
   const [editItem, setEditItem] = useState<Partial<Item> | null>(null)

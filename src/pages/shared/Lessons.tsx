@@ -25,7 +25,7 @@ export default function Lessons() {
       supabase.from('discussion_sessions').select('*, discussion_attendance(*)').order('held_at', { ascending: false }).limit(200),
     ])
     return { lessons: l.data ?? [], sessions: s.data ?? [] }
-  })
+  }, [], { cache: 'lessons' })
   if (loading || team.loading || !data) return <Loading />
   const assistants = (team.data ?? []).filter((p) => p.role === 'assistant' && p.active)
   const myGroup = isManager ? assistants : assistants.filter((a) => a.discussion_supervisor_id === me.id)

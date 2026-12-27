@@ -1,39 +1,64 @@
 import { useEffect, useState } from 'react'
 import { supabase } from './lib/supabase'
 import { HashRouter, Navigate, Route, Routes } from 'react-router-dom'
-import { AuthProvider, useAuth } from './lib/auth'
-import Layout, { hardRefresh } from './components/Layout'
+import { AuthProvider, lastRole, useAuth } from './lib/auth'
+import Layout from './components/Layout'
+import { hardRefresh } from './lib/refresh'
+import { lazyPage } from './lib/lazy'
 import Login from './pages/Login'
 import LinkLogin from './pages/LinkLogin'
-import Notifications from './pages/shared/Notifications'
-import Incidents from './pages/shared/Incidents'
-import TeamSchedule from './pages/shared/TeamSchedule'
-import FinalSchedule from './pages/shared/FinalSchedule'
-import ShiftChat from './pages/shared/ShiftChat'
-import Analytics from './pages/shared/Analytics'
-import Lessons from './pages/shared/Lessons'
-import Evaluations from './pages/shared/Evaluations'
-import AssistantToday from './pages/assistant/Today'
-import MySchedule from './pages/assistant/MySchedule'
-import MyReports from './pages/assistant/MyReports'
-import Feedback from './pages/assistant/Feedback'
-import SupervisorShift from './pages/supervisor/Shift'
-import Attachments from './pages/shared/Attachments'
-import ManagerDashboard from './pages/manager/Dashboard'
-import Supervisors from './pages/manager/Supervisors'
-import Team from './pages/manager/Team'
-import Requests from './pages/manager/Requests'
-import MonthlyReport from './pages/manager/MonthlyReport'
-import Audit from './pages/manager/Audit'
-import Settings from './pages/manager/Settings'
-import Slack from './pages/manager/Slack'
-import SendNotifications from './pages/manager/SendNotifications'
-import Account from './pages/shared/Account'
-import Help from './pages/shared/Help'
-import Accounts from './pages/manager/Accounts'
-import HelpRequests from './pages/manager/HelpRequests'
-import EdnuvaCompare from './pages/manager/EdnuvaCompare'
-import Training from './pages/shared/Training'
+
+const Notifications = lazyPage(() => import('./pages/shared/Notifications'))
+const Incidents = lazyPage(() => import('./pages/shared/Incidents'))
+const TeamSchedule = lazyPage(() => import('./pages/shared/TeamSchedule'))
+const FinalSchedule = lazyPage(() => import('./pages/shared/FinalSchedule'))
+const ShiftChat = lazyPage(() => import('./pages/shared/ShiftChat'))
+const Analytics = lazyPage(() => import('./pages/shared/Analytics'))
+const Lessons = lazyPage(() => import('./pages/shared/Lessons'))
+const Evaluations = lazyPage(() => import('./pages/shared/Evaluations'))
+const AssistantToday = lazyPage(() => import('./pages/assistant/Today'))
+const MySchedule = lazyPage(() => import('./pages/assistant/MySchedule'))
+const MyReports = lazyPage(() => import('./pages/assistant/MyReports'))
+const Feedback = lazyPage(() => import('./pages/assistant/Feedback'))
+const SupervisorShift = lazyPage(() => import('./pages/supervisor/Shift'))
+const Attachments = lazyPage(() => import('./pages/shared/Attachments'))
+const ManagerDashboard = lazyPage(() => import('./pages/manager/Dashboard'))
+const Supervisors = lazyPage(() => import('./pages/manager/Supervisors'))
+const Team = lazyPage(() => import('./pages/manager/Team'))
+const Requests = lazyPage(() => import('./pages/manager/Requests'))
+const MonthlyReport = lazyPage(() => import('./pages/manager/MonthlyReport'))
+const Audit = lazyPage(() => import('./pages/manager/Audit'))
+const Settings = lazyPage(() => import('./pages/manager/Settings'))
+const Slack = lazyPage(() => import('./pages/manager/Slack'))
+const SendNotifications = lazyPage(() => import('./pages/manager/SendNotifications'))
+const Account = lazyPage(() => import('./pages/shared/Account'))
+const Help = lazyPage(() => import('./pages/shared/Help'))
+const Accounts = lazyPage(() => import('./pages/manager/Accounts'))
+const HelpRequests = lazyPage(() => import('./pages/manager/HelpRequests'))
+const EdnuvaCompare = lazyPage(() => import('./pages/manager/EdnuvaCompare'))
+const Training = lazyPage(() => import('./pages/shared/Training'))
+
+// The home page of the last person who used this device starts downloading straight away.
+const HOME: Record<string, { preload: () => void }> = { manager: ManagerDashboard, supervisor: SupervisorShift, assistant: AssistantToday, trainee: Training }
+HOME[lastRole() ?? '']?.preload()
+
+// Once the first page is open, download the others this person can use, so moving between them is instant.
+const EVERYONE = [Notifications, Account, Training]
+const TEAM = [Incidents, Attachments, FinalSchedule, ShiftChat]
+const OTHERS: Record<string, { preload: () => Promise<unknown> }[]> = {
+  trainee: EVERYONE,
+  assistant: [MySchedule, MyReports, Feedback, ...TEAM, Help, ...EVERYONE],
+  supervisor: [Lessons, MySchedule, TeamSchedule, Analytics, Evaluations, ...TEAM, Help, ...EVERYONE],
+  manager: [Supervisors, Analytics, Lessons, TeamSchedule, Requests, HelpRequests, ...TEAM, MonthlyReport, Evaluations, EdnuvaCompare, Team, Accounts, Settings, Slack, SendNotifications, Audit, ...EVERYONE],
+}
+function usePreload(role?: string) {
+  useEffect(() => {
+    if (!role) return
+    let stop = false
+    const t = setTimeout(async () => { for (const p of OTHERS[role] ?? []) { if (stop) return; await p.preload() } }, 2000)
+    return () => { stop = true; clearTimeout(t) }
+  }, [role])
+}
 
 // If the app is still loading after a few seconds (usually a broken saved login), offer a way out.
 function SlowLoading() {
@@ -75,6 +100,7 @@ function Home() {
 function RoleRoutes() {
   const { profile } = useAuth()
   const r = profile?.role
+  usePreload(r)
   const staff = r === 'manager' || r === 'supervisor'
   return (
     <Routes>

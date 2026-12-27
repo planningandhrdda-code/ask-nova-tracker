@@ -20,7 +20,7 @@ export default function MyReports() {
       supabase.from('attendance').select('*').eq('user_id', me.id).gte('work_date', from).lte('work_date', to),
     ])
     return { reports: r.data ?? [], corrections: c.data ?? [], attendance: a.data ?? [] }
-  }, [from, to])
+  }, [from, to], { cache: 'my-reports' })
   if (loading || !data) return <Loading />
   const res = data.reports.map((r: any) => r.chats_resolved)
   return (

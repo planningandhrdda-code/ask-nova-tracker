@@ -1,8 +1,10 @@
-import * as XLSX from 'xlsx-js-style'
+import { loadPart } from './lazy'
 
 export type Row = Record<string, string | number | null | undefined>
 
-export function exportExcel(filename: string, sheets: { name: string; rows: Row[] }[]) {
+export async function exportExcel(filename: string, sheets: { name: string; rows: Row[] }[]) {
+  const XLSX = await loadPart(() => import('xlsx-js-style'))
+  if (!XLSX) return
   const wb = XLSX.utils.book_new()
   for (const s of sheets) {
     const ws = XLSX.utils.json_to_sheet(s.rows)

@@ -14,7 +14,7 @@ export default function Audit() {
     if (table) q = q.eq('table_name', table)
     const { data } = await q
     return data ?? []
-  }, [table])
+  }, [table], { cache: 'audit' })
   return (
     <>
       <PageHeader title="Audit Log" subtitle="Every change to reports, schedules, evaluations, incidents and team members."

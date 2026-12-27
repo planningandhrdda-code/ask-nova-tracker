@@ -28,7 +28,7 @@ export default function MyWeek() {
       isSup ? supabase.from('schedule_entries').select('user_id, work_date, shift, end_time').gte('work_date', dates[0]).lte('work_date', dates[6]).in('shift', ['morning', 'night']) : Promise.resolve({ data: [] as any[] }),
     ])
     return { mine: mine.data ?? [], sups: (sups.data ?? []) as any[], all: (all.data ?? []) as any[] }
-  }, [start])
+  }, [start], { cache: 'my-week' })
 
   const today = todayCairo()
   return (
