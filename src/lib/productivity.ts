@@ -129,7 +129,8 @@ export function analyse(d: ProductivityData, team: Profile[]) {
   }).filter((r) => r.shifts || r.p.active)
   const worked = rows.filter((r) => r.shifts > 0)
   const byName = (a: { p: Profile }, b: { p: Profile }) => a.p.full_name.localeCompare(b.p.full_name)
-  const topShifts = [...worked].sort((a, b) => b.shifts - a.shifts || b.resolved - a.resolved || byName(a, b)).slice(0, 5)
+  // Online assistants only, as the manager asked.
+  const topShifts = worked.filter((r) => r.p.category === 'online').sort((a, b) => b.shifts - a.shifts || b.resolved - a.resolved || byName(a, b)).slice(0, 5)
   const topResolved = [...worked].sort((a, b) => b.resolved - a.resolved || byName(a, b)).slice(0, 5)
 
   // ---- comparisons (average per shift, so a bigger team does not win just by size)
@@ -161,7 +162,7 @@ export function analyse(d: ProductivityData, team: Profile[]) {
     if (peakHour && peakWindow) findings.push({ title: 'Peak hours', text: `Chats peak at ${hourRange(peakHour.hour)} (about ${peakHour.avg} a day). The strongest three hours are ${hourRange(peakWindow.hour, 3)}, with ${share(peakWindow.chats, hourTotal)}% of all chats.` })
     if (topResolved[0]) {
       const a = topResolved[0], b = topShifts[0], five = sum(topResolved, (x) => x.resolved)
-      findings.push({ title: 'People', text: `${a === b ? `${a.p.full_name} resolved the most chats (${a.resolved}) and worked the most shifts (${a.shifts}).` : `${a.p.full_name} resolved the most chats (${a.resolved}) and ${b.p.full_name} worked the most shifts (${b.shifts}).`}${worked.length > 5 ? ` The top five resolved ${share(five, total)}% of all chats.` : ''}` })
+      findings.push({ title: 'People', text: `${a.p.full_name} resolved the most chats (${a.resolved}).${b ? ` Among online assistants, ${b.p.full_name} worked the most shifts (${b.shifts}).` : ''}${worked.length > 5 ? ` The top five resolved ${share(five, total)}% of all chats.` : ''}` })
     }
   }
 

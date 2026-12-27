@@ -75,7 +75,7 @@ function Report({ a }: { a: Analysis }) {
           {a.days.length === 1 && a.topDate && <Highlight icon={CalendarRange} bg="from-orange-700 to-rose-600" label="Day" value={fmtDate(a.topDate.date)} text={`${a.topDate.total} chats`} />}
           {a.peakHour && <Highlight icon={Flame} bg="from-fuchsia-700 to-violet-700" label="Peak hour" value={hourRange(a.peakHour.hour)} text={`about ${a.peakHour.avg} chats a day`} />}
           {a.topResolved[0] && <Highlight icon={Crown} bg="from-indigo-700 to-violet-600" label="Most resolved" value={a.topResolved[0].p.full_name} text={`${a.topResolved[0].resolved} chats`} />}
-          {a.topShifts[0] && <Highlight icon={Zap} bg="from-emerald-700 to-cyan-800" label="Most shifts" value={a.topShifts[0].p.full_name} text={`${a.topShifts[0].shifts} shifts`} />}
+          {a.topShifts[0] && <Highlight icon={Zap} bg="from-emerald-700 to-cyan-800" label="Most shifts (online)" value={a.topShifts[0].p.full_name} text={`${a.topShifts[0].shifts} shifts`} />}
         </div>
       </Section>
 
@@ -129,10 +129,10 @@ function Report({ a }: { a: Analysis }) {
         </div>
       </Section>
 
-      <Section id="top" title="Top assistants" text="Who worked the most, and who resolved the most.">
+      <Section id="top" title="Top assistants" text="Who resolved the most, and which online assistants worked the most shifts.">
         <div className="grid gap-4 lg:grid-cols-2">
           <Board icon={Trophy} hue="violet" title="Most resolved chats" bar="bg-violet-600" rows={a.topResolved.map((r) => ({ id: r.p.id, name: r.p.full_name, value: r.resolved, text: `${r.avg} per shift · ${r.share}% of the team's chats` }))} />
-          <Board icon={CalendarDays} hue="emerald" title="Most shifts" bar="bg-emerald-600" rows={a.topShifts.map((r) => ({ id: r.p.id, name: r.p.full_name, value: r.shifts, text: `${r.morning} morning · ${r.night} night` }))} />
+          <Board icon={CalendarDays} hue="emerald" title="Most shifts (online assistants)" bar="bg-emerald-600" rows={a.topShifts.map((r) => ({ id: r.p.id, name: r.p.full_name, value: r.shifts, text: `${r.morning} morning · ${r.night} night` }))} />
         </div>
       </Section>
 
@@ -197,6 +197,7 @@ function heatColor(x: number) {
 }
 
 function Board({ icon, hue, title, rows, bar }: { icon: any; hue: Hue; title: string; bar: string; rows: { id: string; name: string; value: number; text: string }[] }) {
+  if (!rows.length) return <Panel icon={icon} hue={hue} title={title}><Empty>No online assistants worked in this period.</Empty></Panel>
   return <Panel icon={icon} hue={hue} title={title}>
     <ol className="space-y-3">{rows.map((r, i) => <li key={r.id} className="flex items-center gap-3">
       <span className="w-7 shrink-0 text-center text-xl font-bold text-slate-400">{['🥇', '🥈', '🥉'][i] ?? i + 1}</span>

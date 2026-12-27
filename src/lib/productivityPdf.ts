@@ -126,7 +126,7 @@ export function buildProductivityPdf(a: Analysis) {
   }
 
   // ---- people
-  section('Top assistants', 'Who resolved the most chats, and who worked the most shifts.', 58)
+  section('Top assistants', 'Who resolved the most chats, and which online assistants worked the most shifts.', 58)
   const half = (CW - 10) / 2, top0 = y
   const board = (bx: number, title: string, color: string, rows: { name: string; value: number; note: string }[]) => {
     y = top0; sub(title, bx); y += 7
@@ -138,7 +138,7 @@ export function buildProductivityPdf(a: Analysis) {
     return y
   }
   const e1 = board(M, 'Most resolved chats', '#7c3aed', a.topResolved.map((r) => ({ name: r.p.full_name, value: r.resolved, note: `${r.avg} per shift, ${r.share}% of the team's chats` })))
-  const e2 = board(M + half + 10, 'Most shifts', '#059669', a.topShifts.map((r) => ({ name: r.p.full_name, value: r.shifts, note: `${r.morning} morning, ${r.night} night` })))
+  const e2 = !a.topShifts.length ? top0 : board(M + half + 10, 'Most shifts (online assistants)', '#059669', a.topShifts.map((r) => ({ name: r.p.full_name, value: r.shifts, note: `${r.morning} morning, ${r.night} night` })))
   y = Math.max(e1, e2) + 6
 
   const lines = a.compare.reduce((t, g) => t + g.rows.length, 0)
