@@ -21,7 +21,7 @@ export default function LinkLogin() {
   return (
     <div className="min-h-screen flex items-center justify-center p-6">
       <div className="card max-w-sm w-full text-center space-y-3">
-        <img src={import.meta.env.BASE_URL + 'favicon.svg'} className="h-10 w-10 mx-auto" />
+        <img src={import.meta.env.BASE_URL + 'favicon.svg?v=2'} className="h-10 w-10 mx-auto" />
         {err ? <>
           <p className="text-rose-600 text-sm">{err}</p>
           <Link to="/login" className="btn-primary inline-flex">Sign in with password</Link>
