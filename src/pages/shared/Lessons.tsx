@@ -88,7 +88,7 @@ export default function Lessons() {
 
 function LessonRow({ title, tile, due, onClick }: any) {
   return (
-    <button type="button" onClick={onClick} className="flex w-full items-center gap-4 rounded-3xl bg-white p-3 pr-4 text-left shadow-sm ring-1 ring-slate-200 transition hover:shadow-md hover:ring-brand-300">
+    <button type="button" onClick={onClick} className="flex w-full items-center gap-4 rounded-3xl bg-white p-3 pr-4 text-left shadow-sm ring-1 ring-slate-200 transition hover:shadow-md hover:ring-violet-300">
       {tile}
       <span className="min-w-0 flex-1"><span className="line-clamp-2 font-bold text-slate-900" dir="auto">{title}</span>
         {due && <span className="mt-1 block"><Badge tone="red">Discussion details not logged</Badge></span>}</span>

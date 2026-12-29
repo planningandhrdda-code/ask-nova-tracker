@@ -335,7 +335,7 @@ function PendingBanner() {
   const items = [
     { n: p.schedule, label: 'schedule change request', to: '/requests' },
     { n: p.corrections, label: 'report correction request', to: '/requests' },
-    { n: p.help, label: 'Manager help request', to: '/help-requests' },
+    { n: p.help, label: 'Manager help request', to: '/requests' },
     { n: p.incidents, label: 'open incident', to: '/incidents' },
   ].filter((x) => x.n > 0)
   return (
