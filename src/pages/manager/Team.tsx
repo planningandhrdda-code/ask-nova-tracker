@@ -15,7 +15,16 @@ export default function Team() {
   if (team.loading) return <Loading />
   const sups = (team.data ?? []).filter((p) => p.role === 'supervisor')
   const list = (team.data ?? []).filter((p) => show === 'all' || p.active)
-  const groups = [...['manager', 'supervisor', 'assistant', 'trainee']].filter((g) => g !== 'trainee' || list.some((p) => p.role === 'trainee'))
+  // One card per discussion group: the supervisor first, then their assistants. Trainees stay in their own card until they are active.
+  const assistants = list.filter((p) => p.role === 'assistant')
+  const noGroup = assistants.filter((p) => people[p.discussion_supervisor_id ?? '']?.role !== 'supervisor')
+  const groups: { key: string; title: string; note?: string; rows: Profile[]; showGroup?: boolean }[] = [
+    { key: 'manager', title: 'Academic Manager', rows: list.filter((p) => p.role === 'manager') },
+    ...sups.map((s) => ({ s, members: assistants.filter((p) => p.discussion_supervisor_id === s.id) })).filter(({ s, members }) => s.active || show === 'all' || members.length)
+      .map(({ s, members }) => ({ key: s.id, title: `${s.full_name}'s group`, note: `${members.length} assistant${members.length === 1 ? '' : 's'}`, rows: [s, ...members] })),
+    { key: 'none', title: 'No discussion group', note: `${noGroup.length} assistant${noGroup.length === 1 ? '' : 's'}`, rows: noGroup },
+    { key: 'trainee', title: 'In training', rows: list.filter((p) => p.role === 'trainee'), showGroup: true },
+  ].filter((g) => g.rows.length)
   return (
     <>
       <PageHeader title="Team" subtitle={(() => { const act = (team.data ?? []).filter((p) => p.active && p.role === 'assistant'); const og = act.filter((p) => p.category === 'on_ground').length
@@ -28,13 +37,13 @@ export default function Team() {
       {msg && <Success>{msg}</Success>}
       {push.data && <PushSummary people={(team.data ?? []).filter((p) => p.active && p.role !== 'manager')} on={push.data} />}
       {groups.map((g) => (
-        <Card key={g} title={g === 'manager' ? 'Academic Manager' : g === 'supervisor' ? 'Supervisors' : g === 'trainee' ? 'In training' : 'Assistants'} className="mb-6">
+        <Card key={g.key} title={g.title} actions={g.note && <span className="text-sm text-slate-500">{g.note}</span>} className="mb-6">
           <div className="overflow-x-auto -m-5"><table className="tbl">
-            <thead><tr><th>Name</th><th>Username</th>{(g === 'assistant' || g === 'trainee') && <><th>Category</th><th>Discussion group</th><th>Daily target</th></>}<th>Status</th><th>Phone notifications</th><th /></tr></thead>
-            <tbody>{list.filter((p) => p.role === g).map((p) => (
-              <tr key={p.id}>
-                <td className="font-medium">{p.full_name} {p.is_newcomer && <Badge tone="purple">New</Badge>} {p.training_lead && <Badge tone="purple">Training lead</Badge>}</td><td className="text-slate-500">{p.username}</td>
-                {(g === 'assistant' || g === 'trainee') && <><td>{categoryLabel(p.category)}</td><td>{people[p.discussion_supervisor_id ?? '']?.full_name ?? <span className="text-rose-500">none</span>}</td><td>{p.daily_resolved_target ?? '—'}</td></>}
+            <thead><tr><th>Name</th><th>Username</th>{g.key !== 'manager' && <><th>Category</th>{g.showGroup && <th>Discussion group</th>}<th>Daily target</th></>}<th>Status</th><th>Phone notifications</th><th /></tr></thead>
+            <tbody>{g.rows.map((p) => (
+              <tr key={p.id} className={p.role === 'supervisor' ? 'bg-brand-50/60' : ''}>
+                <td className="font-medium">{p.full_name} {p.role === 'supervisor' && <Badge tone="blue">Supervisor</Badge>} {p.is_newcomer && <Badge tone="purple">New</Badge>} {p.training_lead && <Badge tone="purple">Training lead</Badge>}</td><td className="text-slate-500">{p.username}</td>
+                {g.key !== 'manager' && <><td>{p.role === 'supervisor' ? '—' : categoryLabel(p.category)}</td>{g.showGroup && <td>{people[p.discussion_supervisor_id ?? '']?.full_name ?? <span className="text-rose-500">none</span>}</td>}<td>{p.daily_resolved_target ?? '—'}</td></>}
                 <td>{!p.active ? <Badge>Inactive</Badge> : p.role === 'trainee' ? <Badge tone="purple">Training</Badge> : <Badge tone="green">Active</Badge>}</td>
                 <td>{!push.data ? '…' : push.data[p.id] ? <span title={`Since ${new Date(push.data[p.id].since).toLocaleDateString('en-GB')}${push.data[p.id].last_ok_at ? ` · last sent ${new Date(push.data[p.id].last_ok_at).toLocaleString('en-GB', { timeZone: 'Africa/Cairo' })}` : ''}`}><Badge tone="green">On</Badge> <span className="text-xs text-slate-500">{push.data[p.id].device_names}</span></span> : <Badge tone="red">Off</Badge>}</td>
                 <td><button className="text-xs text-brand-700 underline" onClick={() => setEdit(p)}>Edit</button></td>
