@@ -52,7 +52,7 @@ const NAV: Record<string, Item[]> = {
     { to: '/shift-chat', label: 'Shift chats', icon: MessagesSquare },
     { to: '/analytics', label: 'Productivity', icon: BarChart3 },
     { to: '/incidents', label: 'Incidents & Requests', icon: Inbox, group: [
-      { to: '/incidents', label: 'Incidents' }, { to: '/requests', label: 'Schedule & Corrections' }, { to: '/help-requests', label: 'Assistants Requests' }] },
+      { to: '/incidents', label: 'Incidents' }, { to: '/requests', label: 'Requests' }] },
     { to: '/lessons', label: 'Lessons & Discussions', icon: BookOpen },
     { to: '/training', label: 'Training', icon: GraduationCap },
     { to: '/attachments', label: 'Attachments', icon: Paperclip },
@@ -158,7 +158,7 @@ export default function Layout() {
         )}
         <main className="p-4 lg:p-8 max-w-7xl">
           {group && <div className="print:hidden mb-5 flex flex-wrap gap-1 rounded-xl bg-slate-100 p-1 w-fit max-w-full">
-            {group.map((t) => { const n = ({ '/incidents': pending.incidents, '/requests': pending.schedule + pending.corrections, '/help-requests': pending.help } as Record<string, number>)[t.to] ?? 0
+            {group.map((t) => { const n = ({ '/incidents': pending.incidents, '/requests': pending.schedule + pending.corrections + pending.help } as Record<string, number>)[t.to] ?? 0
               return <NavLink key={t.to} to={t.to} className={({ isActive }) => `rounded-lg px-4 py-1.5 text-sm font-semibold transition ${isActive ? 'bg-white shadow text-brand-700' : 'text-slate-500 hover:text-slate-800'}`}>{t.label}{n > 0 && <span className="ml-1.5 rounded-full bg-rose-600 px-1.5 text-[11px] font-bold text-white">{n}</span>}</NavLink> })}
           </div>}
           <Outlet />

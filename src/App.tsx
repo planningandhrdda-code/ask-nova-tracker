@@ -31,7 +31,6 @@ import SendNotifications from './pages/manager/SendNotifications'
 import Account from './pages/shared/Account'
 import Help from './pages/shared/Help'
 import Accounts from './pages/manager/Accounts'
-import HelpRequests from './pages/manager/HelpRequests'
 import EdnuvaCompare from './pages/manager/EdnuvaCompare'
 import Training from './pages/shared/Training'
 
@@ -115,7 +114,7 @@ function RoleRoutes() {
           <Route path="slack" element={<Slack />} />
           <Route path="send-notifications" element={<SendNotifications />} />
           <Route path="accounts" element={<Accounts />} />
-          <Route path="help-requests" element={<HelpRequests />} />
+          <Route path="help-requests" element={<Navigate to="/requests" replace />} />
         </>}
         <Route path="*" element={<Navigate to="/" replace />} />
       </Route>
