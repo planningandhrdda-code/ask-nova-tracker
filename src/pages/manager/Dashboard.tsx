@@ -57,6 +57,16 @@ export default function ManagerDashboard() {
     if (taker && activeSups.some((s: any) => s.supervisor_id === taker)) return [taker]
     return (inHours.length ? inHours : activeSups).map((s: any) => s.supervisor_id)
   }
+  // For the details window. An assistant nobody took belongs to whoever is on shift, so taking is only needed when supervisors split the team.
+  const supText = (id: string) => {
+    const names = (ids: string[]) => ids.map((x) => people[x]?.full_name ?? '—').join(' + ')
+    const now = supOf(id)
+    if (now.length) return now.length > 1 ? `${names(now)} (shared)` : names(now)
+    // Everyone finished: who took them, else everyone who supervised this shift.
+    const taker = data.asg.find((x: any) => x.assistant_id === id)?.supervisor_id
+    const were = taker ? [taker] : supNow.map((s: any) => s.supervisor_id)
+    return were.length ? names(were) : 'No supervisor checked in yet'
+  }
   const unresolved = data.inc.filter((i: any) => !['resolved', 'rejected'].includes(i.status))
   // Assistants only (supervisors are counted separately): on the schedule or checked in for that shift.
   const shiftPeople = (sh: string, role: string) => new Set([...data.sched.filter((s: any) => s.shift === sh).map((s: any) => s.user_id), ...data.att.filter((a: any) => a.shift === sh).map((a: any) => a.user_id)].filter((id) => people[id]?.role === role))
@@ -101,7 +111,7 @@ export default function ManagerDashboard() {
         <StatTile icon={ShieldCheck} hue="sky" label="Supervisors active" value={activeSups.length} hint={`of ${supervisors.length}`} />
       </div>
 
-      {details && <ShiftDetails assistantId={details} name={people[details]?.full_name ?? ''} workDate={cur.work_date} shift={cur.shift} people={people} onClose={() => setDetails(null)} />}
+      {details && <ShiftDetails supervisor={supText(details)} assistantId={details} name={people[details]?.full_name ?? ''} workDate={cur.work_date} shift={cur.shift} people={people} onClose={() => setDetails(null)} />}
       <div className="grid xl:grid-cols-3 gap-6">
         <Panel icon={Users} hue="violet" title={notStarted ? `Next shift: assistants (starts ${startsAt})` : 'Live shift: assistants'} className="xl:col-span-2"
           actions={onShiftIds.length > 0 && <span className="rounded-full bg-emerald-50 px-3 py-1 text-sm text-emerald-800 ring-1 ring-emerald-200">Resolved <b>{shiftTotal}</b> total</span>}>
@@ -225,22 +235,21 @@ function Attention({ icon: Icon, tone, title, names }: { icon: any; tone: 'rose'
   )
 }
 
-function ShiftDetails({ assistantId, name, workDate, shift, people, onClose }: { assistantId: string; name: string; workDate: string; shift: string; people: Record<string, any>; onClose: () => void }) {
+function ShiftDetails({ supervisor, assistantId, name, workDate, shift, people, onClose }: { supervisor: string; assistantId: string; name: string; workDate: string; shift: string; people: Record<string, any>; onClose: () => void }) {
   const { data, loading } = useLoad(async () => {
     const dayStart = new Date(`${workDate}T00:00:00+02:00`).toISOString()
-    const [sched, att, rep, lc, recs, taken, help, inc, month] = await Promise.all([
+    const [sched, att, rep, lc, recs, help, inc, month] = await Promise.all([
       supabase.from('schedule_entries').select('*').eq('user_id', assistantId).eq('work_date', workDate).eq('shift', shift).maybeSingle(),
       supabase.from('attendance').select('*').eq('user_id', assistantId).eq('work_date', workDate).eq('shift', shift).maybeSingle(),
       supabase.from('assistant_daily_reports').select('*').eq('assistant_id', assistantId).eq('work_date', workDate).eq('shift', shift).maybeSingle(),
       supabase.from('live_counts').select('*').eq('assistant_id', assistantId).eq('work_date', workDate).eq('shift', shift).maybeSingle(),
       supabase.from('supervision_records').select('*, supervisor_shifts!inner(supervisor_id, work_date, shift), chat_reviews(*)').eq('assistant_id', assistantId)
         .eq('supervisor_shifts.work_date', workDate).eq('supervisor_shifts.shift', shift).order('created_at'),
-      supabase.from('shift_assignments').select('supervisor_id').eq('assistant_id', assistantId).eq('work_date', workDate).eq('shift', shift).maybeSingle(),
       supabase.from('help_requests').select('*').eq('requester_id', assistantId).gte('created_at', dayStart).order('created_at'),
       supabase.from('incidents').select('id, title, severity, status, created_at').eq('reported_by', assistantId).gte('created_at', dayStart).order('created_at'),
       supabase.from('assistant_daily_reports').select('chats_resolved').eq('assistant_id', assistantId).gte('work_date', monthStart(workDate)).lte('work_date', workDate),
     ])
-    return { sched: sched.data, att: att.data, rep: rep.data, lc: lc.data, recs: recs.data ?? [], taken: taken.data, help: help.data ?? [], inc: inc.data ?? [], month: month.data ?? [] }
+    return { sched: sched.data, att: att.data, rep: rep.data, lc: lc.data, recs: recs.data ?? [], help: help.data ?? [], inc: inc.data ?? [], month: month.data ?? [] }
   }, [assistantId, workDate, shift])
   const p = people[assistantId]
   const reviews = (data?.recs ?? []).flatMap((r: any) => r.chat_reviews.map((c: any) => ({ ...c, sup: r.supervisor_shifts.supervisor_id, ack: r.acknowledged_at, notes: r.notes })))
@@ -260,7 +269,7 @@ function ShiftDetails({ assistantId, name, workDate, shift, people, onClose }: {
           {row('Check-in', data.att ? fmtTime(data.att.check_in_at) : <Badge tone="red">Not checked in</Badge>)}
           {row('Check-out', data.att?.check_out_at ? fmtTime(data.att.check_out_at) : data.att ? <Badge tone="green">Still working</Badge> : '—')}
           {data.att && row('Time worked', `${Math.floor(worked / 60)}h ${worked % 60}m`)}
-          {row('Supervisor', data.taken ? people[data.taken.supervisor_id]?.full_name : 'Not taken by a supervisor yet')}
+          {row('Supervisor', supervisor)}
           {row('Report note', data.rep?.notes || '—')}
           {row('Resolved this month', data.month.reduce((n: number, r: any) => n + r.chats_resolved, 0))}
         </div>
