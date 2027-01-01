@@ -77,21 +77,23 @@ export default function AssistantToday() {
           </div>}>
           {!data.att ? (
             (() => {
-              // Check-in is only open for the shift that is on now / starting next. Ended shifts can't be checked in to.
+              // Check-in always counts for the shift that is on now / starting next, even if the page shows one that ended.
               const open = checkinShift()
-              const label = `${open.shift === 'night' ? 'Night' : 'Morning'} · ${fmtDate(open.work_date)}`
-              if (open.work_date !== workDate || open.shift !== shift) return (
-                <div className="rounded-lg bg-slate-50 border border-slate-200 p-3 text-sm text-slate-600">
-                  Check-in isn't open for this shift. You can only check in to the current shift: <b>{label}</b>.
-                  <button className="btn-primary w-full py-3 mt-3" onClick={() => { setWorkDate(open.work_date); setShift(open.shift) }}><LogIn size={18} /> Go to {label}</button>
-                </div>)
-              return <button className="btn-primary w-full py-3" onClick={() => {
+              const name = (x: typeof open) => `${x.shift === 'night' ? 'Night' : 'Morning'} · ${fmtDate(x.work_date)}`
+              const isOpen = open.work_date === workDate && open.shift === shift
+              const checkIn = async () => {
+                setErr(null); setOk(null)
                 const now = checkinShift()
-                if (now.work_date !== open.work_date || now.shift !== open.shift) { setWorkDate(now.work_date); setShift(now.shift); setErr('That shift has ended. You are now on the current shift: press Check in again.'); return }
-                run(() => supabase.from('attendance').insert({ user_id: me.id, work_date: now.work_date, shift: now.shift }), 'Checked in. Have a great shift!')
-              }}>
-              <LogIn size={18} /> Check in now
-            </button>
+                const { error } = await supabase.from('attendance').insert({ user_id: me.id, work_date: now.work_date, shift: now.shift })
+                if (error && error.code !== '23505') { setErr(error.message); return }   // 23505: already checked in, just show that shift
+                setOk(error ? `You are already checked in to ${name(now)}.` : `Checked in to ${name(now)}. Have a great shift!`)
+                if (now.work_date === workDate && now.shift === shift) reload()
+                else { setWorkDate(now.work_date); setShift(now.shift) }
+              }
+              return (<>
+                {!isOpen && <div className="rounded-lg bg-slate-50 border border-slate-200 p-3 mb-3 text-sm text-slate-600">Check-in for this shift is closed. Your check-in will count for <b>{name(open)}</b>.</div>}
+                <button className="btn-primary w-full py-3" onClick={checkIn}><LogIn size={18} /> {isOpen ? 'Check in now' : `Check in to ${name(open)}`}</button>
+              </>)
             })()
           ) : (
             <div className="space-y-3">

@@ -86,23 +86,26 @@ export default function SupervisorShift() {
   if (loading || !data || team.loading) return <>{header}<Loading /></>
 
   if (!data.ss) {
-    // Check-in is only open for the current shift (same hours as the assistants). A shift that ended, opened by mistake,
-    // would count as a second shift with all its chats and updates missed.
+    // Check-in always counts for the current shift (same hours as the assistants), even if the page shows a shift that ended:
+    // an ended shift opened by mistake would count as a second shift with all its chats and updates missed.
     const open = checkinShift()
-    const label = `${open.shift === 'night' ? 'Night' : 'Morning'} · ${fmtDate(open.work_date)}`
+    const name = (x: typeof open) => `${x.shift === 'night' ? 'Night' : 'Morning'} · ${fmtDate(x.work_date)}`
     const isOpen = open.work_date === workDate && open.shift === shift
-    const goTo = (x: typeof open) => { setWorkDate(x.work_date); setShift(x.shift) }
+    const checkIn = async () => {
+      setErr(null); setOk(null)
+      const now = checkinShift()   // the page may have stayed open since before the shift ended
+      const { error } = await supabase.from('supervisor_shifts').insert({ supervisor_id: me.id, work_date: now.work_date, shift: now.shift })
+      if (error && error.code !== '23505') { setErr(error.message); return }   // 23505: already checked in, just show that shift
+      setOk(error ? `You are already checked in to ${name(now)}.` : `Checked in to ${name(now)}.`)
+      if (now.work_date === workDate && now.shift === shift) reload()
+      else { setWorkDate(now.work_date); setShift(now.shift) }
+    }
     return (
       <>{header}<ErrorBox error={err} />
         <Card><div className="text-center py-8 space-y-4">
           <p className="text-slate-500">You haven't checked in for the {shift} shift on {fmtDate(workDate)}.</p>
-          {isOpen ? <button className="btn-primary px-8 py-3" onClick={() => {
-            const now = checkinShift()   // the page may have stayed open since before the shift ended
-            if (now.work_date !== workDate || now.shift !== shift) { goTo(now); setErr('That shift has ended. You are now on the current shift: press Check in again.'); return }
-            setErr(null); run(() => supabase.from('supervisor_shifts').insert({ supervisor_id: me.id, work_date: workDate, shift }), 'Checked in.')
-          }}><LogIn size={18} /> Check in to start supervising</button>
-            : <><p className="text-sm text-slate-600">Check-in isn't open for this shift. You can only check in to the current shift: <b>{label}</b>.</p>
-              <button className="btn-primary px-8 py-3" onClick={() => { setErr(null); goTo(open) }}>Go to {label}</button></>}
+          {!isOpen && <p className="text-sm text-slate-600">Check-in for this shift is closed. Your check-in will count for <b>{name(open)}</b>.</p>}
+          <button className="btn-primary px-8 py-3" onClick={checkIn}><LogIn size={18} /> {isOpen ? 'Check in to start supervising' : `Check in to ${name(open)}`}</button>
         </div></Card></>
     )
   }
